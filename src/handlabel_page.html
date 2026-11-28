@@ -1,0 +1,479 @@
+<title>Multitudes Labeling Sheet</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+/* Layout: the solution reads like an exam script on the left; the coding panel sits beside it like a marking rubric. */
+:root {
+  --paper: #f3f4f7;  --sheet: #ffffff;  --ink: #1a1d24;  --pencil: #5a6271;  --rule: #dde0e7;
+  --mark: #3345b5;   --mark-soft: #e9ecfb;  --novel: #985800;  --novel-soft: #fbf0dd;  --done: #2c7a4c;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-read: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --t-xs: 0.75rem; --t-sm: 0.8125rem; --t-md: 0.9375rem; --t-lg: 1.0625rem; --t-xl: 1.375rem;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --paper: #111318;  --sheet: #191c23;  --ink: #e4e6eb;  --pencil: #9aa1ae;  --rule: #2c3039;
+  --mark: #95a2ff;   --mark-soft: #242a4b;  --novel: #e6a64c;  --novel-soft: #3a2c16;  --done: #62c08a;
+  color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --paper: #111318;  --sheet: #191c23;  --ink: #e4e6eb;  --pencil: #9aa1ae;  --rule: #2c3039;
+  --mark: #95a2ff;   --mark-soft: #242a4b;  --novel: #e6a64c;  --novel-soft: #3a2c16;  --done: #62c08a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--paper); color: var(--ink); font: 400 var(--t-md)/1.5 var(--font-ui); }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: var(--s4) var(--s6);
+  display: flex; flex-direction: column; gap: var(--s4); }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+kbd { font: 500 var(--t-xs)/1 var(--font-mono); border: 1px solid var(--rule); border-bottom-width: 2px;
+  border-radius: 4px; padding: 2px 5px; background: var(--paper); color: var(--pencil); }
+.label { font: 500 var(--t-xs)/1.2 var(--font-ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--pencil); }
+
+/* top bar */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); }
+.top h1 { font-size: var(--t-xl); font-weight: 600; letter-spacing: -0.01em; }
+.top .sub { color: var(--pencil); font-size: var(--t-sm); }
+.who { display: flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.who input { width: 6.5em; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--sheet);
+  text-transform: uppercase; font-family: var(--font-mono); }
+.who input::placeholder { text-transform: none; color: var(--pencil); }
+.linkbtn { border: 0; background: none; padding: 0; color: var(--pencil); font-size: var(--t-sm); text-decoration: underline; cursor: pointer; }
+.btn { border: 1px solid var(--rule); background: var(--sheet); border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  font-weight: 500; font-size: var(--t-sm); }
+.btn:hover { border-color: var(--pencil); }
+.btn.primary { background: var(--mark); border-color: var(--mark); color: var(--sheet); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+/* progress strip */
+.progress { display: flex; flex-direction: column; gap: var(--s2); }
+.progress .count { font-variant-numeric: tabular-nums; font-size: var(--t-sm); color: var(--pencil); }
+.progress .count b { color: var(--ink); font-weight: 600; }
+.strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px; }
+.strip button { border: 1px solid var(--rule); background: var(--sheet); border-radius: 4px; padding: 4px 0;
+  font: 500 var(--t-xs)/1.2 var(--font-mono); color: var(--pencil); cursor: pointer; font-variant-numeric: tabular-nums; }
+.strip button.done { background: var(--mark-soft); color: var(--mark); border-color: transparent; }
+.strip button.novel { background: var(--novel-soft); color: var(--novel); border-color: transparent; }
+.strip button.cur { outline: 2px solid var(--ink); outline-offset: 1px; color: var(--ink); }
+
+/* how-to */
+.howto { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: var(--s3) var(--s4); }
+.howto summary { cursor: pointer; font-weight: 600; }
+.howto .body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--s3) var(--s6);
+  padding-top: var(--s3); font-size: var(--t-sm); }
+.howto ol { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--s2); max-width: 68ch; }
+.howto .def { margin: 0; padding: var(--s3); border-left: 3px solid var(--mark); background: var(--mark-soft);
+  border-radius: 0 6px 6px 0; font-family: var(--font-read); font-size: var(--t-md); line-height: 1.55; max-width: 68ch; }
+.howto .keys { color: var(--pencil); display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin-top: var(--s2); }
+
+/* export */
+.export { background: var(--sheet); border: 1px solid var(--mark); border-radius: 8px; padding: var(--s4);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--s5); }
+.export > div { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.export h2 { font-size: var(--t-lg); font-weight: 600; }
+.export p { margin: 0; font-size: var(--t-sm); color: var(--pencil); max-width: 60ch; }
+.export textarea { width: 100%; min-height: 9em; resize: vertical; border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--paper); padding: var(--s2); font: 400 var(--t-xs)/1.45 var(--font-mono); }
+.row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+.msg { font-size: var(--t-sm); color: var(--pencil); }
+
+/* workspace */
+.work { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s4); align-items: start; }
+.script { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; min-width: 0; }
+.script section { padding: var(--s4) var(--s5); display: flex; flex-direction: column; gap: var(--s2); }
+.script section + section { border-top: 1px solid var(--rule); }
+.script .meta { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); align-items: baseline; }
+.script .iid { font: 600 var(--t-lg)/1 var(--font-mono); }
+.script .pid { font: 400 var(--t-sm)/1 var(--font-mono); color: var(--pencil); }
+.script .ans { font-size: var(--t-sm); color: var(--done); margin-left: auto; }
+.read { font-family: var(--font-read); font-size: var(--t-lg); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; }
+.read .mdh { font-weight: 600; }
+.solution .read { font-size: var(--t-md); }
+mjx-container[display="true"] { overflow-x: auto; overflow-y: hidden; max-width: 100%; margin: 0.4em 0 !important; }
+mjx-container { color: inherit; }
+
+.panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; min-width: 0;
+  position: sticky; top: calc(env(safe-area-inset-top, 0px) + var(--s3)); max-height: calc(100vh - var(--s5));
+  display: flex; flex-direction: column; }
+.panel .scroll { overflow-y: auto; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); }
+.panel h2 { font-size: var(--t-md); font-weight: 600; }
+.opts { display: flex; flex-direction: column; gap: var(--s2); border: 0; margin: 0; padding: 0; min-width: 0; }
+.opt { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s1) var(--s3);
+  border: 1px solid var(--rule); border-radius: 6px; padding: var(--s3); cursor: pointer; }
+.opt:hover { border-color: var(--pencil); }
+.opt input { position: absolute; opacity: 0; pointer-events: none; }
+.opt:has(input:focus-visible) { outline: 2px solid var(--mark); outline-offset: 2px; }
+.opt:has(input:checked) { border-color: var(--mark); background: var(--mark-soft); box-shadow: inset 3px 0 0 var(--mark); }
+.opt.alt:has(input:checked) { border-color: var(--novel); background: var(--novel-soft); box-shadow: inset 3px 0 0 var(--novel); }
+.opt kbd { align-self: start; margin-top: 2px; }
+.opt .name { font-weight: 600; }
+.opt .name .sid { font-family: var(--font-mono); font-weight: 500; color: var(--pencil); margin-right: 6px; }
+.opt .sum { grid-column: 2; font-size: var(--t-sm); }
+.opt .steps { grid-column: 2; font-size: var(--t-xs); color: var(--pencil); white-space: pre-wrap; line-height: 1.5; }
+.opt .sum, .opt .steps, .opt .note { min-width: 0; overflow-x: auto; overflow-y: hidden; }
+.opt .note { grid-column: 2; font-size: var(--t-xs); color: var(--ink); background: var(--paper); border-radius: 4px; padding: var(--s1) var(--s2); }
+.alts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.alts .opt .sum { grid-column: 1 / -1; color: var(--pencil); font-size: var(--t-xs); }
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chip { position: relative; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span { display: inline-block; border: 1px solid var(--rule); border-radius: 999px; padding: 4px 12px; font-size: var(--t-sm); cursor: pointer; }
+.chip input:checked + span { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.chip input:focus-visible + span { outline: 2px solid var(--mark); outline-offset: 2px; }
+.check { display: flex; gap: var(--s2); align-items: flex-start; font-size: var(--t-sm); cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--mark); }
+.panel textarea { width: 100%; min-height: 3.2em; resize: vertical; border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--paper); padding: var(--s2); font-size: var(--t-sm); }
+.nav { display: flex; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); border-top: 1px solid var(--rule); }
+.nav .state { margin-right: auto; font-size: var(--t-sm); color: var(--pencil); }
+.nav .state.ok { color: var(--done); }
+
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  background: var(--ink); color: var(--sheet); padding: 8px 16px; border-radius: 6px; font-size: var(--t-sm); z-index: 20; }
+
+@media (max-width: 860px) {
+  .work { grid-template-columns: minmax(0, 1fr); }
+  .panel { position: static; max-height: none; }
+  .script section { padding: var(--s4); }
+  .who { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Multitudes Labeling Sheet</h1>
+      <div class="sub">Blind strategy labels for 60 correct solutions. Your labels are checked against the judge's.</div>
+    </div>
+    <div class="who">
+      <label class="label" for="initials">Your initials</label>
+      <input id="initials" maxlength="4" autocomplete="off" placeholder="e.g. AB">
+      <button class="btn primary" id="openExport" type="button">Export labels</button>
+    </div>
+  </header>
+
+  <div class="progress">
+    <div class="count" id="count"></div>
+    <nav class="strip" id="strip" aria-label="Jump to item"></nav>
+  </div>
+
+  <details class="howto" id="howto" open>
+    <summary>How to label</summary>
+    <div class="body">
+      <ol>
+        <li>Read the problem and the solution. Every solution here reached the right answer. The sheet hides which model wrote it.</li>
+        <li>Pick the listed strategy that uses the <b>same core move</b>. Ignore wording, order of computation and algebra details.</li>
+        <li>Do not match on the final answer alone. Where a strategy has an <i>Also counts</i> note, methods described there count as that strategy.</li>
+        <li><b>Novel</b>: clearly different from every listed strategy. <b>Uncertain</b>: too vague to tell, or a real mix of two listed strategies. Use it rarely.</li>
+        <li>Confidence, the error flag and the note are optional but help when we go over disagreements.</li>
+        <li>Label on your own; don't discuss items until all three of us are done.</li>
+        <li>Labels save in this browser as you go. When you finish, or before a long break, press <b>Export labels</b> and send the CSV back on Slack.</li>
+      </ol>
+      <div>
+        <p class="def" id="definition"></p>
+        <div class="keys"><span><kbd>1</kbd>–<kbd>9</kbd> pick a strategy</span><span><kbd>N</kbd> novel</span><span><kbd>U</kbd> uncertain</span><span><kbd>←</kbd> <kbd>→</kbd> previous / next</span></div>
+      </div>
+    </div>
+  </details>
+
+  <section class="export" id="export" hidden aria-label="Export labels">
+    <div>
+      <h2>Send your labels</h2>
+      <p id="exportSummary"></p>
+      <div class="row">
+        <button class="btn primary" id="copyCsv" type="button">Copy CSV</button>
+        <button class="btn" id="downloadCsv" type="button">Download CSV</button>
+        <button class="btn" id="closeExport" type="button">Close</button>
+        <span class="msg" id="exportMsg" role="status"></span>
+      </div>
+      <textarea id="csvOut" readonly aria-label="Your labels as CSV"></textarea>
+    </div>
+    <div>
+      <h2>Restore labels</h2>
+      <p>Lost your progress, or switching computers? Paste a CSV you exported earlier and press Restore. Items in the CSV replace the ones here.</p>
+      <textarea id="csvIn" aria-label="Paste an exported CSV"></textarea>
+      <div class="row"><button class="btn" id="restoreCsv" type="button">Restore</button><span class="msg" id="restoreMsg" role="status"></span></div>
+    </div>
+  </section>
+
+  <main class="work">
+    <article class="script" aria-live="polite">
+      <section>
+        <div class="meta">
+          <span class="iid" id="iid"></span><span class="pid" id="pid"></span><span class="ans" id="ans"></span>
+        </div>
+        <div class="label">Problem</div>
+        <div class="read" id="problem"></div>
+      </section>
+      <section class="solution">
+        <div class="label">Solution</div>
+        <div class="read" id="solution"></div>
+      </section>
+    </article>
+
+    <aside class="panel" aria-label="Your label">
+      <form class="scroll" id="form">
+        <fieldset class="opts" id="opts"><legend class="label" style="margin-bottom:8px">Which strategy does it use?</legend></fieldset>
+        <div class="alts" id="alts"></div>
+        <div>
+          <div class="label" style="margin-bottom:6px">Confidence</div>
+          <div class="chips" id="conf">
+            <label class="chip"><input type="radio" name="conf" value="sure" id="conf-sure"><span>Sure</span></label>
+            <label class="chip"><input type="radio" name="conf" value="fairly" id="conf-fairly"><span>Fairly sure</span></label>
+            <label class="chip"><input type="radio" name="conf" value="unsure" id="conf-unsure"><span>Unsure</span></label>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="flawed"><span>The reasoning has a real error; the answer is right by luck</span></label>
+        <div>
+          <label class="label" for="note" style="display:block;margin-bottom:6px">Note (optional)</label>
+          <textarea id="note" placeholder="Why this label, or what made it hard"></textarea>
+        </div>
+      </form>
+      <div class="nav">
+        <span class="state" id="state"></span>
+        <button class="linkbtn" id="clear" type="button" hidden>Clear label</button>
+        <button class="btn" id="prev" type="button">← Previous</button>
+        <button class="btn primary" id="next" type="button">Next →</button>
+      </div>
+    </aside>
+  </main>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [["$", "$"], ["\\(", "\\)"]], displayMath: [["$$", "$$"], ["\\[", "\\]"]], processEscapes: true },
+  svg: { fontCache: "global" },
+  startup: { typeset: false, pageReady() { return MathJax.startup.defaultPageReady().then(() => typesetAll()); } },
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg-full.js" async></script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const ITEMS = DATA.items;
+const KEY = "multitudes-handlabel-v2";
+let store = { initials: "", cur: 0, labels: {}, howtoClosed: false };
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.labels) store = { ...store, ...s }; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} };
+const $ = (id) => document.getElementById(id);
+
+function esc(s) { return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function fmt(s) {  // solution text: keep line breaks (CSS pre-wrap), light markdown; MathJax handles the math
+  return esc(s).replace(/^#{1,6}\s+(.+)$/gm, '<span class="mdh">$1</span>')
+               .replace(/\*\*([^*\n$\\]+?)\*\*/g, "<strong>$1</strong>");
+}
+function typeset(els) {
+  if (window.MathJax && MathJax.typesetPromise) {
+    try { MathJax.typesetClear(els); } catch (e) {}
+    MathJax.typesetPromise(els).catch(() => {});
+  }
+}
+function typesetAll() { typeset([$("problem"), $("solution"), $("opts"), $("definition")]); }
+
+let toastTimer;
+function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (el.hidden = true), 1800); }
+
+function isLabeled(id) { return !!(store.labels[id] && store.labels[id].label); }
+function doneCount() { return ITEMS.filter((it) => isLabeled(it.id)).length; }
+
+function renderStrip() {
+  const strip = $("strip");
+  if (!strip.children.length) {
+    ITEMS.forEach((it, i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = it.id.slice(1); b.title = it.id; b.id = "jump-" + it.id;
+      b.addEventListener("click", () => go(i));
+      strip.appendChild(b);
+    });
+  }
+  ITEMS.forEach((it, i) => {
+    const b = $("jump-" + it.id), l = store.labels[it.id];
+    b.className = (l && l.label ? (l.label === "novel" || l.label === "uncertain" ? "novel" : "done") : "") + (i === store.cur ? " cur" : "");
+    b.setAttribute("aria-label", it.id + (l && l.label ? ", labeled " + l.label : ", not labeled"));
+  });
+  const n = doneCount();
+  $("count").innerHTML = `<b>${n}</b> of ${ITEMS.length} labeled` + (n === ITEMS.length ? " · all done, export and send your CSV" : "");
+}
+
+function optCard(value, kbd, nameHtml, bodyHtml, cls) {
+  return `<label class="opt ${cls || ""}"><input type="radio" name="strategy" value="${value}" id="opt-${value}">` +
+    `<kbd>${kbd}</kbd><span class="name">${nameHtml}</span>${bodyHtml}</label>`;
+}
+
+function render() {
+  const it = ITEMS[store.cur], l = store.labels[it.id] || {};
+  $("iid").textContent = it.id;
+  $("pid").textContent = it.problem_id;
+  $("ans").textContent = "Answer " + it.answer + " (correct)";
+  $("problem").innerHTML = fmt(it.problem);
+  $("solution").innerHTML = fmt(it.solution);
+  const opts = $("opts"), legend = opts.querySelector("legend");
+  opts.innerHTML = ""; opts.appendChild(legend);
+  opts.insertAdjacentHTML("beforeend", it.refs.map((r, i) => {
+    let body = `<span class="sum">${esc(r.method_summary)}</span>`;
+    if (r.key_steps) body += `<span class="steps">${esc(r.key_steps)}</span>`;
+    if (r.equivalent_notes) body += `<span class="note"><b>Also counts:</b> ${esc(r.equivalent_notes)}</span>`;
+    if (r.coding_scope_note) body += `<span class="note"><b>Scope:</b> ${esc(r.coding_scope_note)}</span>`;
+    return optCard(r.strategy_id, i < 9 ? i + 1 : "", `<span class="sid">${esc(r.strategy_id)}</span>${esc(r.strategy_name)}`, body);
+  }).join(""));
+  $("alts").innerHTML =
+    optCard("novel", "N", "Novel", '<span class="sum">Clearly different from every strategy above</span>', "alt") +
+    optCard("uncertain", "U", "Uncertain", '<span class="sum">Too vague, or a real mix of two</span>', "alt");
+  document.querySelectorAll('input[name="strategy"]').forEach((x) => { x.checked = x.value === l.label; });
+  document.querySelectorAll('input[name="conf"]').forEach((x) => { x.checked = x.value === l.confidence; });
+  $("flawed").checked = !!l.flawed;
+  $("note").value = l.note || "";
+  $("prev").disabled = store.cur === 0;
+  $("next").textContent = store.cur === ITEMS.length - 1 ? "Export →" : "Next →";
+  renderState();
+  renderStrip();
+  typesetAll();
+}
+
+function renderState() {
+  const l = store.labels[ITEMS[store.cur].id];
+  const st = $("state");
+  st.textContent = l && l.label ? "Saved: " + l.label : "Not labeled yet";
+  st.className = "state" + (l && l.label ? " ok" : "");
+  $("clear").hidden = !l;
+}
+$("clear").addEventListener("click", () => { delete store.labels[ITEMS[store.cur].id]; save(); render(); toast("Label cleared"); });
+
+function update(patch) {
+  const id = ITEMS[store.cur].id;
+  store.labels[id] = { ...(store.labels[id] || {}), ...patch, at: new Date().toISOString() };
+  save(); renderState(); renderStrip();
+}
+
+function go(i) {
+  if (i < 0 || i >= ITEMS.length) return;
+  store.cur = i; save(); render();
+  document.querySelector(".script").scrollIntoView({ block: "start" });
+  $("form").scrollTop = 0;
+}
+
+$("form").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.name === "strategy") update({ label: t.value });
+  else if (t.name === "conf") update({ confidence: t.value });
+  else if (t.id === "flawed") update({ flawed: t.checked });
+});
+$("note").addEventListener("input", (e) => update({ note: e.target.value }));
+$("form").addEventListener("submit", (e) => e.preventDefault());
+$("prev").addEventListener("click", () => go(store.cur - 1));
+$("next").addEventListener("click", () => (store.cur === ITEMS.length - 1 ? openExport() : go(store.cur + 1)));
+
+$("initials").value = store.initials || "";
+$("initials").addEventListener("input", (e) => { store.initials = e.target.value.trim().toUpperCase(); save(); if (!$("export").hidden) fillExport(); });
+$("howto").open = !store.howtoClosed;
+$("howto").addEventListener("toggle", () => { store.howtoClosed = !$("howto").open; save(); });
+$("definition").textContent = DATA.definition;
+
+function pick(value) {
+  const x = $("opt-" + value);
+  if (!x) return;
+  x.checked = true; update({ label: value });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "textarea" || (tag === "input" && e.target.type === "text") || tag === "input" && e.target.id === "initials") return;
+  const it = ITEMS[store.cur];
+  if (/^[1-9]$/.test(e.key)) { const r = it.refs[+e.key - 1]; if (r) { pick(r.strategy_id); e.preventDefault(); } }
+  else if (e.key === "n" || e.key === "N") { pick("novel"); e.preventDefault(); }
+  else if (e.key === "u" || e.key === "U") { pick("uncertain"); e.preventDefault(); }
+  else if (e.key === "ArrowRight") { go(store.cur + 1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { go(store.cur - 1); e.preventDefault(); }
+});
+
+/* export / restore */
+const COLS = ["item", "problem_id", "label", "confidence", "flawed", "note", "labeler", "labeled_at"];
+function csvCell(v) { v = String(v ?? ""); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+function buildCsv() {
+  const who = store.initials || "";
+  const rows = ITEMS.map((it) => {
+    const l = store.labels[it.id] || {};
+    return [it.id, it.problem_id, l.label || "", l.confidence || "", l.flawed ? 1 : "", l.note || "", who, l.at || ""];
+  });
+  return [COLS, ...rows].map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
+}
+function parseCsv(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x !== ""));
+}
+function filename() { return "labels_" + (store.initials || "XX") + ".csv"; }
+function fillExport() {
+  const n = doneCount();
+  $("csvOut").value = buildCsv();
+  $("exportSummary").textContent = `${n} of ${ITEMS.length} items labeled` +
+    (n < ITEMS.length ? "; you can send a partial CSV and keep going." : ". Copy or download the CSV and send it back on Slack as " + filename() + ".") +
+    (store.initials ? "" : " Add your initials at the top first.");
+}
+function openExport() { fillExport(); $("export").hidden = false; $("exportMsg").textContent = ""; $("export").scrollIntoView({ block: "start" }); }
+$("openExport").addEventListener("click", openExport);
+$("closeExport").addEventListener("click", () => { $("export").hidden = true; });
+$("csvOut").addEventListener("focus", (e) => e.target.select());
+$("copyCsv").addEventListener("click", () => {
+  const text = buildCsv();
+  const done = () => { $("exportMsg").textContent = "Copied. Paste it into a file named " + filename() + " or straight into Slack."; };
+  const fallback = () => { const t = $("csvOut"); t.focus(); t.select(); $("exportMsg").textContent = "Copy didn't work here. The text is selected: press Ctrl+C (⌘C on a Mac)."; };
+  try { navigator.clipboard.writeText(text).then(done, fallback); } catch (e) { fallback(); }
+});
+
+let downloads = null;
+if (window.claude && typeof window.claude.use === "function") {
+  window.claude.use("downloads").then((d) => { downloads = d; }).catch(() => {});
+}
+$("downloadCsv").addEventListener("click", async () => {
+  const data = buildCsv(), name = filename();
+  if (window.claude && typeof window.claude.use === "function") {
+    if (!downloads) { $("exportMsg").textContent = "Download isn't available in this view. Use Copy CSV instead."; return; }
+    try { await downloads.save({ filename: name, data }); $("exportMsg").textContent = "Saved " + name + "."; }
+    catch (e) { $("exportMsg").textContent = "The file wasn't saved" + (e && e.code ? " (" + e.code + ")" : "") + ". Use Copy CSV instead."; }
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([data], { type: "text/csv" }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  $("exportMsg").textContent = "Saved " + name + " to your downloads.";
+});
+$("restoreCsv").addEventListener("click", () => {
+  const rows = parseCsv($("csvIn").value.trim());
+  if (rows.length < 2) { $("restoreMsg").textContent = "Paste the whole CSV, header line included."; return; }
+  const h = rows[0].map((x) => x.trim()), ix = (k) => h.indexOf(k);
+  if (ix("item") < 0 || ix("label") < 0) { $("restoreMsg").textContent = "That doesn't look like an exported CSV: the header needs item and label."; return; }
+  const ids = new Set(ITEMS.map((it) => it.id)); let n = 0;
+  rows.slice(1).forEach((r) => {
+    const id = r[ix("item")];
+    if (!ids.has(id) || !r[ix("label")]) return;
+    store.labels[id] = { label: r[ix("label")], confidence: r[ix("confidence")] || "", flawed: r[ix("flawed")] === "1",
+      note: r[ix("note")] || "", at: r[ix("labeled_at")] || new Date().toISOString() };
+    n++;
+  });
+  if (!store.initials && ix("labeler") >= 0 && rows[1][ix("labeler")]) { store.initials = rows[1][ix("labeler")]; $("initials").value = store.initials; }
+  save(); render(); fillExport();
+  $("restoreMsg").textContent = `Restored ${n} labels.`;
+  toast(`Restored ${n} labels`);
+});
+
+if (store.cur >= ITEMS.length) store.cur = 0;
+render();
+</script>
