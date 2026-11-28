@@ -218,3 +218,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Multitudes: Kaggle data and run outputs stay local, except the two small files runs need
+data/*
+!data/stage2/
+data/stage2/*
+!data/stage2/mindset_texts.json
+!data/types/
+data/types/*
+!data/types/types.json
+out/
