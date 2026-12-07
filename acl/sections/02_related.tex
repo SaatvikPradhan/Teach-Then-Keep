@@ -1,0 +1,45 @@
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{RLVR and the reasoning boundary.} RLVR, popularized by GRPO \citep{shao2024deepseekmath} and DeepSeek-R1
+\citep{guo2025deepseek}, improves pass@1 on math and code \citep{lambert2024tulu}. Zero-RL recipes apply it directly
+to a base model; we use Oat-Zero with Dr.\ GRPO \citep{liu2025understanding} and compare with SimpleRL-Zoo
+checkpoints \citep{zeng2025simplerl}. \citet{yue2025does} showed that RL models beat their base models at small $k$
+but lose at large $k$, suggesting that RLVR reweights paths the base model already has. \citet{yao2025debate} argue
+that early training shrinks this boundary and longer training may expand it; \citet{yuan2026understanding} attribute
+the loss to overtraining; \citet{zhou2026when} trace it to problems whose rare correct paths are seldom sampled; and
+\citet{cheng2026how} find that RL mainly reweights strategy preferences. The collapse is linked to a fast drop in
+policy entropy \citep{cui2025entropy} and to GRPO's bias toward already-likely trajectories \citep{he2025rewarding}.
+These works measure narrowing through pass@$k$ or entropy; we measure it directly on solution strategies.
+
+\paragraph{Post-training for diversity.} RLHF reduces output diversity \citep{kirk2024understanding}. For RLVR,
+\citet{he2025rewarding} up-weight correct solutions the policy finds unlikely, \citet{song2025outcome} reward rarely
+seen final answers, \citet{yao2025diversity} add a token-level diversity term on correct samples, and
+\citet{wang2025beyond} update only high-entropy ``forking'' tokens. DARLING \citep{li2025jointly} multiplies the reward
+by a diversity score from a learned equivalence classifier; polychromic objectives \citep{hamid2026polychromic} score a
+set of rollouts by reward times diversity; and Poly-EPO \citep{orney2026polyepo} clusters rollouts by strategy with an
+LLM judge. These methods add diversity within one policy, starting from whatever the model already does. We first
+teach the strategies, then ask hint-conditioned sub-policies to differ from each other.
+
+\paragraph{Mode conditioning.} Discrete or learned prefixes have long been used to steer generation
+\citep{keskar2019ctrl, li2021prefix}. Planning tokens \citep{wang2024guiding} insert discrete tokens before reasoning
+steps. ModC \citep{wu2026mode} splits the sampling budget across reasoning modes set by prefixes and improves
+test-time scaling. UpSkill \citep{shah2026upskill} applies mutual-information skill learning
+\citep{eysenbach2019diversity} to LLMs with a strategy prefix and a mutual-information reward in GRPO. MoDA
+\citep{yuan2026forty} conditions a policy on abstract roles and rewards outputs that differ across roles. We share this
+conditioning, but define separation by judged solution strategy and show that it needs a fine-tuning step that makes
+the conditioning effective before RL.
+
+\paragraph{Measuring strategies with LLM judges.} We label strategies with an LLM judge \citep{zheng2023judging}
+validated on the Beyond Accuracy benchmark \citep{yang2026beyond}, whose problems come with catalogues of known
+strategies. \citet{lee2026measuring} warn that diversity measures for math may capture phrasing rather than approach.
+We show this happening inside an RL loop: once the judge's label is a reward, the policy changes its phrasing. This is
+reward hacking \citep{skalse2022defining}, or reward-model overoptimization \citep{gao2023scaling} with the judge as
+the reward model.
+
+\paragraph{Closest work.} ModC and UpSkill are closest to our method: both condition one policy on a mode or strategy
+prefix and show gains in test-time scaling or pass@$k$. ModC needs mode labels or gradient clustering, and UpSkill
+rewards trajectories for being distinguishable given the prefix, which a policy can achieve by changing wording alone.
+Poly-EPO and DARLING score diversity with a judge or classifier inside the reward, which makes the judge a target. In
+our runs, a judge-based strategy reward was gamed through wording within 200 steps. We close this shortcut with a
+judge that never sees the hint's wording, check it with labels read from programs, and compare at matched accuracy.

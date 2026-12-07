@@ -228,3 +228,8 @@ data/stage2/*
 data/types/*
 !data/types/types.json
 out/
+
+# Paper build outputs (Overleaf uploads and local previews)
+acl/*.zip
+acl/report_preview.pdf
+report/*.zip

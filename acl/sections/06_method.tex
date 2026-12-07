@@ -1,0 +1,69 @@
+\section{Teach, Then Keep}
+\label{sec:method}
+
+Our method has two steps. Multi-strategy fine-tuning makes each hint reliably lead to its strategy; RL with the
+hint-blind novelty reward of Eq.~\ref{eq:reward} then improves accuracy while keeping the hints apart.
+
+\subsection{Step 1: multi-strategy fine-tuning}
+\label{sec:sft}
+
+\paragraph{Generation.} For each of the 5,586 MATH training problems of levels 3--5 and each of the four hint
+strategies, Qwen3.5-27B (thinking off) writes two solutions that use that strategy, or answers
+\texttt{NOT\_APPLICABLE} when the strategy does not fit the problem (prompt in Appendix~\ref{app:prompts}).
+
+\paragraph{Filtering.} Of 44,688 solutions, 30,568 are gradable (not truncated, not declined, with a boxed answer) and
+29,007 are correct. We keep a correct solution only if the hint-blind judge labels it with the requested strategy:
+19,173 remain (Table~\ref{tab:sftdata}). The judge most often rejects nominal brute force or casework that is really
+direct computation. After filtering, 3,703 problems have at least two confirmed strategies.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Strategy & Correct & Kept & Share \\ \midrule
+\type{direct_computation} & 9,670 & 7,913 & 82\% \\
+\type{brute_force} & 8,018 & 4,057 & 51\% \\
+\type{coordinate_geometry} & 4,146 & 3,130 & 75\% \\
+\type{casework_enumeration} & 7,173 & 4,073 & 57\% \\ \midrule
+Problems with 1 / 2 / 3 / 4 strategies & \multicolumn{3}{r}{1,284 / 1,721 / 1,665 / 317} \\ \bottomrule
+\end{tabular}
+\caption{Multi-strategy fine-tuning data. Kept: correct and confirmed by the hint-blind judge.}
+\label{tab:sftdata}
+\end{table}
+
+\paragraph{Training set.} Each example uses the RL prompt template. For every (problem, strategy) pair with a kept
+solution, we add one example with that strategy's hint (10,989 examples). For every problem, we add one example
+without a hint whose response is a kept solution with a randomly chosen strategy (4,987 examples), so that the model
+still solves plain prompts and chooses a strategy itself. We fine-tune Qwen2.5-Math-1.5B on the 15,976 examples for
+2 epochs (learning rate $10^{-5}$, 32 sequences per step; Appendix~\ref{app:setup}).
+
+\subsection{Step 2: RL with hints and a hint-blind novelty reward}
+\label{sec:rl}
+
+Starting from the fine-tuned model, we train with Eq.~\ref{eq:reward}, $M = 4$ hints, and the hint-blind judge
+labeling every correct, untruncated rollout. All other settings match plain GRPO (Appendix~\ref{app:setup}). We report
+two configurations:
+\begin{itemize}
+  \item \textbf{Ours ($\lambda = 2$).} Every prompt is sampled under the four hints.
+  \item \textbf{Ours ($\lambda = 1$, 25\% unhinted).} For a random 25\% of prompts in each batch, all 16 rollouts get
+        no hint and the plain reward $c(a)$; they are not judged. This keeps practice on plain prompts, which is
+        how the model is evaluated for accuracy. We report it as an ablation (Section~\ref{sec:results}).
+\end{itemize}
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+All baselines start from the same fine-tuned model, so differences come from the RL step.
+\begin{itemize}
+  \item \textbf{GRPO.} Plain Dr.\ GRPO with the same prompts without hints and the same hyperparameters.
+  \item \textbf{Weight interpolation.} No training: each weight is $(1-\alpha)\,\theta_{\text{SFT}} + \alpha\,
+        \theta_{\text{GRPO}}$, with stochastic rounding in bf16, for $\alpha \in [0, 1]$. It traces how far one can
+        trade accuracy for diversity without changing the RL objective.
+  \item \textbf{GRPO + KL.} GRPO with a KL penalty to the fine-tuned model ($k_3$ estimator, $\beta = 0.05$).
+  \item \textbf{Unlikeliness reward.} GRPO with a bonus for correct answers the policy finds unlikely
+        \citep{he2025rewarding}; no judge in the reward. Within each group, the $k$ correct rollouts are ranked by mean
+        token log-probability under the policy, least likely first, and rollout of rank $i$ gets reward
+        $1 + \mu\,(1 - i/(k-1))$, with $\mu = 0.5$; a lone correct rollout gets $1 + \mu/2$. The mean over tokens
+        keeps long answers from counting as unlikely.
+\end{itemize}

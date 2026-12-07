@@ -1,0 +1,62 @@
+\section{Introduction}
+\label{sec:intro}
+
+Recent gains in competition math come largely from reinforcement learning with verifiable rewards (RLVR): the model
+samples solutions, a checker grades the final answer, and the model is updated toward correct ones
+\citep{lambert2024tulu, shao2024deepseekmath, guo2025deepseek}. RLVR raises pass@1, but it may mostly \emph{sharpen}
+what the base model already does: at large $k$, base models often reach a higher pass@$k$ than their RL versions
+\citep{yue2025does, zhou2026when}. One explanation is that RL makes the model commit to one way of solving each
+problem.
+
+Most math problems have several solutions. To count the positive divisors of 196, one can test every integer from 1 to
+196, or factor $196 = 2^2 \cdot 7^2$ and compute $(2+1)(2+1) = 9$. We call these \emph{solution strategies}. Strategy
+diversity matters for two reasons. Large-$k$ sampling, majority voting and search need samples that take different
+paths, and a model with several strategies can fall back on another when one fails.
+
+We study RLVR at the level of strategies. An LLM judge labels each correct solution with one of 21 strategy types,
+such as \type{direct_computation}, \type{coordinate_geometry} and \type{brute_force}. We first measure the problem: in
+all six Qwen base/RL pairs we test, RL models use fewer distinct strategies per problem than their base models
+(Section~\ref{sec:narrowing}). In our own runs, diversity halves within the first 50 steps. RL does not switch to a new
+favorite strategy; it drops the alternatives on each problem.
+
+A natural fix is to condition one policy on several strategy hints and reward solutions whose strategy differs from
+those found under the other hints (Figure~\ref{fig:students}). Applied to the RL model's starting point, this fails
+(Section~\ref{sec:conditioning}). Learned prefix tokens do not control the strategy, and text hints with a novelty
+reward keep no more diversity than plain GRPO. The one configuration that seemed to work had learned to repeat the
+hint's wording, which the judge counted as a different strategy. A \emph{hint-blind} judge, which masks the hint's
+phrases and labels the method that produces the answer, removes about three quarters of that effect. With the
+shortcut closed, the reward teaches nothing: the model cannot be paid for strategies it does not reliably produce.
+
+This suggests a two-step recipe: \emph{teach, then keep} (Section~\ref{sec:method}). We first fine-tune the policy on
+solutions written under four strategies by a larger model and confirmed by the hint-blind judge, so that each hint
+reliably leads to its strategy. We then run RLVR with the same hints and a novelty reward computed by the hint-blind
+judge. Starting both from the fine-tuned model, plain GRPO removes almost all diversity on prompts without hints
+(0.321 $\to$ 0.055), while our method keeps 0.269, at a cost of 3.4 accuracy points (Section~\ref{sec:results}).
+This is not a simple accuracy--diversity trade-off: interpolating the weights of the fine-tuned and GRPO models
+reaches only 0.07 at the same accuracy. Neither a KL penalty toward the fine-tuned model nor a judge-free reward for
+unlikely correct answers does better: the first keeps diversity only by giving up 8 accuracy points, and the second
+barely keeps it at all.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{mindsets.png}
+  \caption{The idea behind strategy hints. Alice thinks geometrically; Bob looks for correct solutions that surprise
+  Alice. Each hint plays the role of one student, and the mixture over hints covers more strategies than either student
+  alone.}
+  \label{fig:students}
+\end{figure}
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item \textbf{RL narrows strategies, and we show how.} With a judge validated against human labels, RL models use
+        fewer strategies per problem than their base models in all six Qwen pairs we test (1.5B--32B). The narrowing
+        happens early, within problems, and most in subjects with several standard approaches
+        (Section~\ref{sec:narrowing}).
+  \item \textbf{Conditioning alone does not undo it, and judged diversity rewards can be gamed.} Prefix tokens and
+        text hints with a strategy-novelty reward do not keep the diversity GRPO removes. The one apparent success
+        came from the policy naming the hinted strategy; a hint-blind judge and strategy read from programs detect
+        this (Section~\ref{sec:conditioning}).
+  \item \textbf{Teach, then keep.} Multi-strategy fine-tuning followed by RL with hints and a hint-blind novelty
+        reward keeps about $5\times$ the diversity of GRPO on prompts without hints, beyond what weight
+        interpolation, a KL penalty or an unlikeliness reward reach (Section~\ref{sec:results}). We release 304k labeled answers.
+\end{itemize}

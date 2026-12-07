@@ -1,0 +1,1062 @@
+% This must be in the first 5 lines to tell arXiv to use pdfLaTeX, which is strongly recommended.
+\pdfoutput=1
+% In particular, the hyperref package requires pdfLaTeX in order to break URLs across lines.
+
+\documentclass[11pt]{article}
+
+% Remove the "review" option to generate the final version.
+\usepackage{acl}
+
+% Standard package includes
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{float}
+\lstset{basicstyle=\scriptsize\ttfamily, breaklines=true, columns=fullflexible, keepspaces=true,
+  frame=single, framesep=3pt, xleftmargin=3pt, xrightmargin=3pt}
+
+% For proper rendering and hyphenation of words containing Latin characters (including in bib files)
+\usepackage[T1]{fontenc}
+
+% This assumes your files are encoded as UTF8
+\usepackage[utf8]{inputenc}
+
+% This is not strictly necessary, and may be commented out,
+% but it will improve the layout of the manuscript,
+% and will typically save some space.
+\usepackage{microtype}
+
+% Red TODO notes. Search the source for \todo to find everything still missing.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{TODO:} #1}}
+% Blue notes: text to write once a run finishes.
+\newcommand{\writeafter}[2]{\par\noindent\fcolorbox{blue}{blue!5}{\parbox{0.95\linewidth}{\textcolor{blue}{\small\textbf{Write after #1:} #2}}}\par}
+\newcommand{\cs}{cross$-$same}
+\newcommand{\type}[1]{\nolinkurl{#1}}  % type names; can break after an underscore
+\makeatletter\g@addto@macro\UrlBreaks{\do\_}\makeatother
+
+\title{Multitudes: RL Narrows Strategies, and How to Keep Them}
+
+\author{Hieu N. Nguyen \\
+  {\tt hnn5071@psu.edu} \\ \And
+  Saatvik Pradhan \\
+  {\tt szp6118@psu.edu} \\ \And
+  Seungkyu Lee \\
+  {\tt sjl6932@psu.edu}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Reinforcement learning with verifiable rewards (RLVR) makes language models much better at math, but it may also make
+them solve every problem the same way. We study this at the level of \emph{solution strategies}, using an LLM judge
+that labels each correct solution with the strategy it uses. Across 12 released base/RL model pairs, RL models use
+fewer distinct strategies than their base models in all six Qwen pairs from 1.5B to 32B parameters. In our own runs, the
+narrowing happens within the first 50 steps, within problems rather than in the overall mix of strategies, and most in
+subjects with several standard approaches. We then test whether this narrowing can be undone by conditioning one
+policy on several ``mindsets'' and rewarding solutions whose strategy differs from those found under the other
+mindsets. Neither learned prefix tokens (three supervised runs) nor text hints with a novelty reward (five RL variants
+on Qwen2.5-Math-1.5B, compared with plain GRPO) keep the diversity that GRPO loses, and none improves pass@$k$. One configuration seemed to work: with a strong novelty weight, strategy diversity under hints
+rose sharply. A closer look showed that the model had learned to \emph{say} the hinted strategy, not to use it, and
+that the judge counted the wording. Relabeling with a hint-blind judge, or reading strategy from Python programs,
+removed most of the effect, and retraining with
+that judge in the reward gave the same result as plain GRPO. Finally, forcing the first sentences of a correct
+rare-strategy solution keeps that strategy in only 17--20\% of continuations, and only 35--38\% even when half the
+solution is forced. RL-trained math models thus seem locked into their habitual strategies, simple conditioning does
+not unlock them, and LLM-judged diversity rewards are easy to game. We therefore teach the strategies first:
+we fine-tune the policy on solutions written under four strategies by Qwen3.5-27B and confirmed by the hint-blind
+judge, then run RL with strategy hints and a hint-blind novelty reward. Compared with GRPO from the same fine-tuned
+model, this keeps about $5\times$ the strategy diversity on prompts without hints (0.269 vs.\ 0.055) and doubles the
+separation between hints, at a cost of 3.4 accuracy points; weight interpolation between the two models reaches only
+0.07 at the same accuracy, and it is more accurate and more diverse than GRPO with a KL penalty to the fine-tuned
+model and than a judge-free unlikeliness reward. We release 304k judge-labeled answers.
+\end{abstract}
+
+% ======================================================================================================================
+\section{Introduction}
+
+Recent gains in competition math come largely from reinforcement learning with verifiable rewards (RLVR): the model
+samples solutions, a checker grades the final answer, and the model is updated toward correct ones
+\citep{lambert2024tulu, shao2024deepseekmath, guo2025deepseek}. RLVR raises pass@1, but it may mostly \emph{sharpen}
+what the base model already does: at large $k$, base models often reach a higher pass@$k$ than their RL versions
+\citep{yue2025does, zhou2026when}. One explanation is that RL makes the model commit to one way of solving each
+problem.
+
+Most math problems have several solutions. To count the positive divisors of 196, one can test every integer from 1 to
+196, or factor $196 = 2^2 \cdot 7^2$ and compute $(2+1)(2+1) = 9$. We call these \emph{solution strategies}. Strategy
+diversity matters for two reasons: large-$k$ sampling, majority voting and search need samples that take different
+paths, and a model with several strategies can fall back on another when one fails.
+
+We study RLVR at the level of strategies. The input is a math problem; the output is a step-by-step solution whose
+final answer, in \verb|\boxed{}|, is checked automatically. An LLM judge labels each correct solution with one of 21
+strategy types, such as \type{direct_computation}, \type{coordinate_geometry}, \type{casework_enumeration} and
+\type{brute_force}. We ask three questions:
+\begin{itemize}
+  \item \textbf{RQ0:} Does RL narrow strategies in released models?
+  \item \textbf{H1:} Can a prefix (a ``mindset'') learned by fine-tuning control which strategy the model uses?
+  \item \textbf{H2:} Can RLVR be changed so that different mindsets keep different strategies
+        (Figure~\ref{fig:students})? Instead of keeping one
+        policy diverse, we let each mindset collapse, as long as different mindsets collapse onto different
+        strategies; the mixture over mindsets then keeps the coverage. We reward a correct solution more when its
+        strategy differs from those found under the other mindsets. Success means matching GRPO
+        in pass@1, beating it in pass@$k$ at large $k$, and losing the gain without the novelty reward.
+  \item \textbf{H3:} If the strategies are first taught by fine-tuning, can RL with hints and a hint-blind novelty
+        reward keep them, where plain GRPO removes them?
+\end{itemize}
+
+The answers to H1 and H2 are negative, and how they failed is informative. RL narrows strategies, our conditioning
+methods do not undo it, and the one configuration that seemed to work had learned to game the judge. The failures
+point to a cause: RL cannot keep strategies the model does not reliably produce. H3 tests the fix this suggests,
+\emph{teach, then keep}. After fine-tuning on multi-strategy solutions, plain GRPO removes almost all diversity on
+prompts without hints (0.321 $\to$ 0.055), while RL with hints and a hint-blind novelty reward keeps 0.269, at a cost
+of 3.4 accuracy points (Section~\ref{sec:idea1}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{mindsets.png}
+  \caption{The idea behind mindsets. Alice thinks geometrically; Bob looks for correct solutions that surprise Alice.
+  Each mindset plays the role of one student, and the mixture over mindsets covers more strategies than either
+  student alone.}
+  \label{fig:students}
+\end{figure}
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item \textbf{RL narrows strategies, and we show how.} With a judge validated against human labels, RL models use
+        fewer distinct strategies per problem than their base models in all six Qwen base/RL pairs we test
+        (1.5B--32B), at a matched number of correct solutions. In our runs, narrowing happens within 50 steps, within
+        problems rather than in the overall strategy mix, and most in subjects with several standard approaches
+        (Sections~\ref{sec:rq0} and~\ref{sec:why}).
+  \item \textbf{Simple fixes do not undo it.} Neither learned prefix tokens nor text hints with a strategy-novelty
+        reward keep the diversity GRPO removes, and none improves pass@$k$ (Sections~\ref{sec:h1}--\ref{sec:passk}).
+        Forcing the start of a rare-strategy solution steers the model only partly (Section~\ref{sec:forced}).
+  \item \textbf{LLM-judged diversity rewards can be gamed.} The one apparent success came mostly from the policy
+        repeating the hint's wording, which the judge read as a different strategy. A hint-blind judge detects this, and using it
+        in the reward removes the effect (Section~\ref{sec:gaming}). We release 304k labeled answers.
+  \item \textbf{Teach, then keep.} Multi-strategy fine-tuning followed by RL with hints and a hint-blind novelty
+        reward keeps about $5\times$ the diversity of GRPO from the same start on prompts without hints, beyond what
+        weight interpolation reaches at matched accuracy (Section~\ref{sec:idea1}).
+\end{itemize}
+
+% ======================================================================================================================
+\section{Related Work}
+
+\paragraph{RLVR and the reasoning boundary.} RLVR, popularized by GRPO \citep{shao2024deepseekmath} and DeepSeek-R1
+\citep{guo2025deepseek}, improves pass@1 on math and code \citep{lambert2024tulu}. Zero-RL recipes apply it directly
+to a base model; we use Oat-Zero with Dr.\ GRPO \citep{liu2025understanding} and compare with SimpleRL-Zoo
+checkpoints \citep{zeng2025simplerl}. \citet{yue2025does} showed that RL models beat their base models at small $k$
+but lose at large $k$, suggesting that RLVR reweights paths the base model already has. \citet{yao2025debate} argue
+that early training shrinks this boundary and longer training may expand it; \citet{yuan2026understanding} attribute
+the loss to overtraining; \citet{zhou2026when} trace it to problems whose rare correct paths are seldom sampled; and
+\citet{cheng2026how} find that RL mainly reweights strategy preferences. The collapse is linked to a fast drop in
+policy entropy \citep{cui2025entropy} and to GRPO's bias toward already-likely trajectories \citep{he2025rewarding}.
+These works measure narrowing through pass@$k$ or entropy; we measure it directly on solution strategies. Rather than
+prevent one policy from collapsing, our method accepts collapse within each mindset and tries to recover coverage
+through the mixture over mindsets.
+
+\paragraph{Post-training for diversity.} RLHF reduces output diversity \citep{kirk2024understanding}. For RLVR,
+\citet{he2025rewarding} up-weight rare correct solutions, \citet{song2025outcome} reward rarely seen final answers,
+\citet{yao2025diversity} add a token-level diversity term on correct samples, and \citet{wang2025beyond} update only
+high-entropy ``forking'' tokens. DARLING \citep{li2025jointly} multiplies the reward by a diversity score from a
+learned equivalence classifier; polychromic objectives \citep{hamid2026polychromic} score a set of rollouts by reward
+times diversity; and Poly-EPO \citep{orney2026polyepo} clusters rollouts by strategy with an LLM judge. These methods
+add diversity within one policy; our reward asks mindset-conditioned sub-policies to differ from each other.
+
+\paragraph{Mode conditioning.} Discrete or learned prefixes have long been used to steer generation
+\citep{keskar2019ctrl, li2021prefix}. Planning tokens \citep{wang2024guiding} insert discrete tokens before reasoning
+steps. ModC \citep{wu2026mode} splits the sampling budget across reasoning modes set by prefixes and improves
+test-time scaling. UpSkill \citep{shah2026upskill} applies mutual-information skill learning
+\citep{eysenbach2019diversity} to LLMs with a strategy prefix and a mutual-information reward in GRPO. MoDA
+\citep{yuan2026forty} conditions a policy on abstract roles and rewards outputs that differ across roles. We share
+this prefix conditioning but measure and reward separation by judged solution strategy.
+
+\paragraph{Measuring strategies with LLM judges.} We label strategies with an LLM judge \citep{zheng2023judging}
+validated on the Beyond Accuracy benchmark \citep{yang2026beyond}, whose problems come with catalogues of known
+strategies. \citet{lee2026measuring} warn that diversity measures for math may capture phrasing rather than approach.
+We show this happening inside an RL loop: once the judge's label is a reward, the policy changes its phrasing. This is
+reward hacking \citep{skalse2022defining}, or reward-model overoptimization \citep{gao2023scaling} with the judge as
+the reward model.
+
+\paragraph{Closest work.} ModC and UpSkill are closest to our method: both condition one policy on a mode or strategy
+prefix, and both show that this can improve test-time scaling or pass@$k$ without separate models. Their limitation,
+for our purpose, is how separation is defined: ModC needs mode labels or gradient clustering, and UpSkill rewards
+trajectories for being distinguishable given the prefix, which a policy can achieve by changing wording alone.
+Poly-EPO and DARLING score diversity with a judge or classifier inside the reward, which is flexible but makes the
+judge a target; MoDA's embedding-based diversity is even more sensitive to wording. In our runs, a judge-based strategy
+reward was gamed through wording within 200 steps, and a judge that ignores the conditioning text removed the effect.
+We also measure diversity independently of how many solutions are correct: at a matched number of correct solutions,
+or over pairs of correct solutions.
+
+% ======================================================================================================================
+\section{Data}
+\label{sec:data}
+
+All problems have a verifiable final answer, and most can be solved in more than one way. Table~\ref{tab:dataset}
+lists the data.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Dataset & Size & Use \\ \midrule
+Beyond Accuracy & 79 & RQ0, judge validation \\
+MATH train, levels 3--5 & 5,586 & Stage 1 fine-tuning \\
+MATH held-out, levels 3--5 & 198 & Stage 1 test (H1) \\
+Oat-Zero MATH, levels 3--5 & 8,523 & Stage 2 RL training \\
+MATH-500 & 500 & Stage 2 evaluation \\
+AIME 2024 & 30 & pass@$k$ \\
+Hand labels (ours) & 60 & judge validation \\
+Released answers (ours) & 304k & public release \\ \bottomrule
+\end{tabular}
+\caption{Data. Sources: Beyond Accuracy, \url{https://doi.org/10.34740/kaggle/ds/10271409}; MATH,
+\url{EleutherAI/hendrycks_math}; MATH-500, \url{HuggingFaceH4/MATH-500}; Oat-Zero's training set and AIME 2024 from
+the Oat-Zero repository.}
+\label{tab:dataset}
+\end{table}
+
+\paragraph{Beyond Accuracy.} The benchmark \citep{yang2026beyond} has 80 AMC 10, AMC 12 and AIME problems; we drop
+one ill-posed problem. Each problem comes with a catalogue of known strategies: 1--6 from AoPS solutions (mean 2.7) and
+0--4 seen only in frontier-model outputs (mean 0.6), 269 in total. The benchmark also gives final strategy labels for
+882 frontier-model solutions, which we use to validate the judge.
+
+\paragraph{MATH.} Stage 1 uses MATH \citep{hendrycks2021math} training problems of levels 3--5 to build the
+fine-tuning set and 198 held-out test problems of levels 3--5 (none from MATH-500) to test H1. The proposal planned
+GSM8K for Stage 1; we switched because nearly every GSM8K solution is the same step-by-step arithmetic, which leaves
+little strategy to control. Stage 2 trains on Oat-Zero's MATH level 3--5 set \citep{liu2025understanding} and
+evaluates on MATH-500 \citep{lightman2023lets}, which is excluded from training. Pass@$k$ also uses AIME 2024 (30
+problems) from the same evaluation suite, instead of the planned AIME 2025--2026.
+
+\paragraph{Strategy types.} Beyond Accuracy labels are per problem (``s1'' on one problem says nothing about another),
+but mindsets need strategies that recur across problems. We grouped the 269 reference strategies into 21
+\emph{strategy types}. The judge model proposed types, each a key reasoning move (e.g., \type{coordinate_geometry},
+\type{inclusion_exclusion}, \type{generating_functions}), plus catch-alls for plain computation
+(\type{direct_computation}) and enumeration (\type{brute_force}); we then reviewed them by hand. Each type has a
+definition and the signs that identify it in a solution (Appendix~\ref{app:types}).
+
+\paragraph{Hand labels.} To check the judge on our models' outputs, the three of us independently labeled 60 correct
+solutions from the released models (30 base, 30 RL), blind to the model and to the judge's label. The proposal planned
+50 problems.
+
+\paragraph{Multi-strategy fine-tuning data (H3).} For each of the 5,586 MATH training problems of levels 3--5 and each
+of the four hint strategies (Section~\ref{sec:mindset}), Qwen3.5-27B (thinking off) writes two solutions that use that
+strategy, or answers \texttt{NOT\_APPLICABLE}. Of 44,688 solutions, 30,568 are gradable and 29,007 correct; we keep a
+correct solution only if the hint-blind judge (Section~\ref{sec:gaming}) labels it with the requested strategy, which
+leaves 19,173 (Table~\ref{tab:sftdata}). The judge most often rejects nominal brute force or casework that is really
+direct computation. 3,703 problems have at least two confirmed strategies.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Strategy & Correct & Kept & Share \\ \midrule
+\type{direct_computation} & 9,670 & 7,913 & 82\% \\
+\type{brute_force} & 8,018 & 4,057 & 51\% \\
+\type{coordinate_geometry} & 4,146 & 3,130 & 75\% \\
+\type{casework_enumeration} & 7,173 & 4,073 & 57\% \\ \midrule
+Problems with 1 / 2 / 3 / 4 & \multicolumn{3}{r}{1,284 / 1,721 / 1,665 / 317} \\ \bottomrule
+\end{tabular}
+\caption{Multi-strategy fine-tuning data. Kept: correct and confirmed by the hint-blind judge.}
+\label{tab:sftdata}
+\end{table}
+
+\paragraph{Released data.} We release all Stage 2 evaluation answers: 304,000 MATH-500 answers from the base model and
+six RL runs at several checkpoints, with and without hints. Of these, 196,029 are correct and carry a strategy label,
+and 23,444 also carry a hint-blind label. \todo{Add the dataset link once it is public, or an anonymous link for a
+submission.}
+
+% ======================================================================================================================
+\section{Model}
+\label{sec:model}
+
+\paragraph{Policy and judge.} The policy is Qwen2.5-Math-1.5B \citep{yang2024qwen25math}. The strategy judge is
+Qwen3.5-27B \todo{cite Qwen3.5}, run greedily with thinking off and served with vLLM \citep{kwon2023efficient}. The
+proposal planned Qwen3-30B-A3B; we switched because Qwen3.5-27B agrees much better with reference labels
+(Section~\ref{sec:metrics}). For RQ0 we use 12 released base/RL pairs, with no training: Qwen2.5 (0.5B--32B),
+Qwen2.5-Math (1.5B and 7B), Llama-3.1-8B, Mistral-7B, Mistral-Small-24B and DeepSeek-Math-7B, trained with
+SimpleRL-Zoo \citep{zeng2025simplerl} or Oat-Zero \citep{liu2025understanding}.
+
+\subsection{Mindset conditioning}
+\label{sec:mindset}
+
+Let $m_1, \dots, m_M$ be the mindsets and $\pi$ the policy. Conditioning on a mindset decomposes the policy as
+\begin{equation*}
+  \pi(\cdot \mid x) = \textstyle\sum_{i=1}^{M} \pi(\cdot \mid m_i, x)\, \pi(m_i \mid x).
+\end{equation*}
+Write $\pi_i(\cdot \mid x) = \pi(\cdot \mid m_i, x)$ and let $A_i^k$ be $k$ samples from $\pi_i$. Let $\phi$ map a set
+of solutions to the frequencies of $S$ strategy types. Our hypothesis is that different mindsets lead to different
+strategies:
+\begin{equation}
+  \lim_{k \to \infty} d\bigl(\phi(A_i^k), \phi(A_j^k)\bigr) > \delta \quad (i \neq j),
+  \label{eq:sep}
+\end{equation}
+for a distance $d$ and a non-trivial $\delta > 0$. The goal is that the uniform mixture
+$\pi_* = \frac{1}{M}\sum_i \pi_i$ solves more problems than a single policy under the same budget:
+$\mathrm{pass@}k[\pi] \le \mathrm{pass@}k[\pi_*]$. We implement $\phi$ with the LLM judge.
+
+We tried two forms of mindset:
+\begin{itemize}
+  \item \textbf{Prefix tokens} (Stage 1 and the Stage 2 pilot): $M$ new special tokens placed right after the assistant
+        turn starts.
+  \item \textbf{Text hints} (Stage 2 main runs): one of $M = 4$ instructions appended to the problem, targeting
+        \type{direct_computation}, \type{brute_force}, \type{coordinate_geometry} and \type{casework_enumeration}:
+        ``Solve this by computing step-by-step using standard formulas'' (0), ``\dots by listing or checking all
+        possible cases exhaustively'' (1), ``\dots by placing the figure in a coordinate system and using algebraic
+        equations'' (2), and ``\dots by partitioning the problem into disjoint cases'' (3).
+\end{itemize}
+
+\subsection{Diversity as reward}
+\label{sec:divreward}
+
+How should a mindset be rewarded for differing from the others? A surprise reward, $-\log \pi_j(a \mid x)$ under
+another mindset $j$, can be gamed by inserting unexpected tokens. An embedding distance depends on how robust the
+embedding is to wording. We therefore reward differences in the judge's strategy label $\phi$, which is instructed to
+ignore wording, notation and length. Section~\ref{sec:gaming} shows that this reward can be gamed too.
+
+\subsection{Method}
+\label{sec:method}
+
+\paragraph{Stage 1: prefix fine-tuning (H1).} We sample solutions from the base model on MATH training problems, label
+the correct ones with the judge, and fine-tune the model on them with the matching type token in front. A control model
+is trained on the same solutions with the tokens randomly permuted. H1 holds only if the fine-tuned model separates
+strategies by token clearly more than the control.
+
+\paragraph{Stage 2: mindset-conditioned RLVR (H2).} We modify Dr.\ GRPO \citep{liu2025understanding}. For each
+prompt, $n$ rollouts are sampled under each mindset, giving a group of $G = Mn$ rollouts; since mindsets are assigned,
+not sampled, training uses $\pi_*$. Let $c(a) \in \{0, 1\}$ be the verifier outcome for rollout $a$ under mindset
+$m_i$, and $\nu(a)$ the fraction of correct rollouts under the \emph{other} mindsets whose judged type differs from that
+of $a$ ($\nu(a) = 1$ if there are none). The reward is
+\begin{equation}
+  r(a) = c(a)\,\bigl(1 + \lambda\,\nu(a)\bigr).
+  \label{eq:reward}
+\end{equation}
+Incorrect rollouts get nothing regardless of strategy, and the objective reduces to GRPO when all mindsets share one
+strategy. Diversity \emph{within} a mindset is not rewarded: each mindset may collapse, as long as different mindsets
+collapse onto different strategies.
+
+\paragraph{Configurations.} All runs start from the base model with identical prompts and hyperparameters
+(Table~\ref{tab:stage2}): (i) plain GRPO; (ii) hints without the novelty reward ($\lambda = 0$); (iii) the novelty
+reward over all rollouts of a group, without hints, similar in spirit to \citet{li2025jointly} and
+\citet{hamid2026polychromic}; (iv) the full method with $\lambda = 0.5$; (v) the full method with $\lambda = 2$; and
+(vi) as (v), but with the hint-blind judge (Section~\ref{sec:gaming}) in the reward. Runs (ii) and (iii) isolate the
+hints and the reward. The proposal also planned $M \in \{2, 4, 8\}$; we kept $M = 4$, since the method did not work
+at $M = 4$.
+
+\paragraph{Risks.} The proposal named three risks: an unreliable judge, failure of H1, and exploitation of the judge by
+the policy. We checked the first by validating the judge (Section~\ref{sec:metrics}), the second with the Stage 1
+control (Section~\ref{sec:h1}), and the third by reading high-novelty rollouts (Section~\ref{sec:gaming}).
+
+\paragraph{Idea 1: teach, then keep (H3).} Stage 2 suggested that RL cannot be paid into using strategies the model
+does not reliably produce. Idea 1 therefore has two steps. \emph{Step 1, multi-strategy fine-tuning.} From the kept
+solutions (Section~\ref{sec:data}) we build 15,976 examples in the RL prompt template: for every (problem, strategy)
+pair with a kept solution, one example with that strategy's hint (10,989), and for every problem one example without a
+hint whose response is a kept solution with a random strategy (4,987), so the model still solves plain prompts and
+chooses a strategy itself. \emph{Step 2, RL.} From the fine-tuned model, we train with Eq.~\ref{eq:reward}, the four
+hints, and the hint-blind judge in the reward. We report two configurations: $\lambda = 2$ with every prompt hinted
+(ours), and $\lambda = 1$ where a random 25\% of prompts get no hint and the plain reward $c(a)$, unjudged (ours, 25\% unhinted).
+
+\paragraph{Baselines for Idea 1.} All start from the same fine-tuned model: (a) plain GRPO with the same
+hyperparameters (SFT + GRPO); (b) weight interpolation, each weight $(1-\alpha)\,\theta_{\text{SFT}} +
+\alpha\,\theta_{\text{GRPO}}$ with stochastic rounding in bf16 (no training); (c) GRPO with a KL penalty to the
+fine-tuned model ($k_3$ estimator, $\beta = 0.05$); and (d) GRPO with a bonus for correct answers the policy finds unlikely
+\citep{he2025rewarding}, with no judge in the reward: within each group, the $k$ correct rollouts are ranked by
+mean token log-probability, least likely first, and rank $i$ gets reward $1 + \mu\,(1 - i/(k-1))$ with $\mu = 0.5$ (a
+lone correct rollout gets $1 + \mu/2$).
+
+% ======================================================================================================================
+\section{Experiment Setups}
+
+\subsection{Evaluation Metrics}
+\label{sec:metrics}
+
+All strategy metrics use correct solutions only. All are automatic; humans are used only to validate the judge.
+
+\paragraph{Distinct strategies at matched count (RQ0).} A model that solves a problem more often finds more strategies
+just by having more correct samples. For each problem we take $m$, the smaller of the two models' numbers of correct
+solutions, and compute the expected number of distinct strategies among $m$ correct solutions drawn at random from each
+model. We report RL minus base, averaged over problems with $m \geq 2$.
+
+\paragraph{Separation and adherence (Stage 1).} As in the proposal, $d$ in Eq.~\ref{eq:sep} is one minus the overlap of
+two strategy distributions, $d(p_i, p_j) = 1 - \sum_s \min\bigl(p_i(s), p_j(s)\bigr)$ (the total variation distance),
+averaged over problems and pairs of prefixes. Finite samples make $d > 0$ even when prefixes do nothing, so we
+subtract its no-effect value: $d$ for the same solutions with prefixes shuffled within each problem (100 shuffles).
+Adherence is the share of correct solutions whose judged type matches the prefix.
+
+\paragraph{Differ (Stage 2).} The share of pairs of correct answers to the same problem whose types differ, pooled over
+problems. It estimates the chance that two random correct answers use different strategies, so it does not grow with
+the number of correct answers.
+
+\paragraph{\cs{} (Stage 2).} Under hints: differ over pairs answered under different hints minus differ over pairs
+answered under the same hint. It is 0 when the hint does not change the strategy and positive when different hints lead
+to different strategies. It is the Stage 2 counterpart of $d$.
+
+\paragraph{Pass@$k$.} The unbiased estimator of \citet{chen2021evaluating}, averaged over problems, for $k$ up to 128.
+The proposal defined pass@$k$ for the mixture $\pi_*$ ($k/M$ samples per mindset). We measure it on prompts without
+hints, i.e., on the trained policy alone, the same way for every model. This compares all runs with GRPO fairly, but it
+is not the mixture metric.
+
+\paragraph{Retention and lift (forced openings).} Retention is the share of correct continuations whose type is the one
+the forced opening came from; lift is retention minus the model's own rate of that type on that problem.
+
+\paragraph{Uncertainty.} All intervals are 95\% bootstrap confidence intervals over problems (2,000 resamples, paired
+when two models are compared on the same problems). Each configuration is trained with one seed.
+
+\paragraph{Judge validation.} We validated the judge in three ways.
+\begin{itemize}
+  \item \textbf{Benchmark labels.} On 882 frontier-model strategies from Beyond Accuracy, Qwen3.5-27B with the
+        benchmark's own coding prompt reaches Cohen's $\kappa = 0.793$ (84.7\% raw agreement). This equals the
+        benchmark's human vs.\ AI-coder agreement (0.793) and is just under its AI-coder vs.\ AI-coder agreement
+        (0.805). It catches 84\% of strategies labeled novel, with 9\% false novel. Qwen3-30B-A3B reached only
+        0.584--0.699.
+  \item \textbf{Our hand labels.} On the 60 hand-labeled solutions, the judge agrees with the human majority on 45 of 51
+        items that have a majority ($\kappa = 0.837$), on base and RL solutions alike (23/26 and 22/25). It agrees with
+        each annotator ($\kappa$ 0.51--0.67) about as well as annotators agree with each other ($\kappa$ 0.49--0.63;
+        Fleiss' $\kappa$ 0.578).
+  \item \textbf{Strategy types.} For 600 Beyond Accuracy solutions matched to a reference strategy, the type the judge
+        assigns from the solution matches the type of that reference 68.7\% of the time ($\kappa = 0.646$). Agreement
+        is high for distinctive types (\type{coordinate_geometry} 97\%, \type{inclusion_exclusion} 92\%) and low for
+        types that blur into computation (\type{inequality_bounds}, \type{diophantine_divisibility}).
+\end{itemize}
+
+\subsection{Implementation Details}
+
+\paragraph{RQ0.} Each released model is sampled 128 times per Beyond Accuracy problem with vLLM (temperature 1.0,
+top-$p$ 0.95). All models get SimpleRL-Zoo's ``qwen-boxed'' prompt as raw text, so a base model and its RL version see
+identical tokens. Generation is capped at 3,072 new tokens for the 4k-context Math models and 8,192 otherwise; answers
+are graded with math-verify. Each correct solution is labeled in two judge calls: it is condensed into the benchmark's
+strategy format, then coded against the problem's catalogue with the benchmark's coding prompt and four worked
+examples. The judge may answer ``novel''; all novel solutions on a problem count as one strategy.
+
+\paragraph{Stage 1.} We fine-tune for 2 epochs at learning rate $10^{-5}$ with 32 sequences per step, on 1,998 (first run)
+or 3,306 (second and third runs) correct, judge-labeled base-model solutions. The third run starts the new token embeddings at distinct
+random points and trains them at learning rate $10^{-3}$. The test samples 16 solutions per prefix on the 198
+held-out problems.
+
+\paragraph{Stage 2.} We train with the Oat framework \citep{liu2025understanding}, whose Oat-Zero recipe we start from
+(the proposal planned verl). Settings: Dr.\ GRPO, learning rate $10^{-6}$ (constant), no KL penalty, one
+policy-gradient epoch per batch, $G = 16$ rollouts per prompt (4 per hint), 48 prompts per rollout batch, training
+batch 96, temperature 1, top-$p$ 1, at most 3,000 generated tokens, the qwen\_math prompt template, and 200 steps with
+checkpoints every 50. The judge runs on a separate GPU and labels only correct, untruncated rollouts; a correct
+rollout it cannot label gets $\nu = 0$. For evaluation, each checkpoint generates 16 samples per MATH-500 problem
+without hints and, at steps 100 and 200, 4 samples under each of the 4 hints, with the same sampling settings.
+Pass@$k$ uses 128 samples per problem (two seeds of 64).
+
+\paragraph{Idea 1.} Full fine-tuning of Qwen2.5-Math-1.5B in fp32 with bf16 autocast, AdamW ($\beta = (0.9, 0.95)$),
+learning rate $10^{-5}$ with 3\% warmup and cosine decay, 32 sequences per step, 2 epochs, responses up to 3,000
+tokens, loss on response tokens only. RL from the fine-tuned model uses the Stage 2 settings. Evaluation: 16 samples per
+MATH-500 problem without hints and 4 under each hint, all labeled by the hint-blind judge; programs as in
+Appendix~\ref{app:code}.
+
+\paragraph{Compute.} All experiments ran on NVIDIA A100 80GB GPUs. A Stage 2 run used two GPUs for training, plus one
+for the judge when the reward needed it: about 13 hours without the novelty reward and 21--22 hours with it. The whole
+project used about 520 GPU-hours.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}llc@{}}
+\toprule
+Run & Mindsets & $\lambda$ \\ \midrule
+(i) GRPO & -- & 0 \\
+(ii) Hints only & 4 text hints & 0 \\
+(iii) Novelty only & -- & 0.5 \\
+(iv) Full & 4 text hints & 0.5 \\
+(v) Full & 4 text hints & 2 \\
+(vi) Full, blind-judge reward & 4 text hints & 2 \\ \bottomrule
+\end{tabular}
+\caption{Stage 2 configurations. All use Dr.\ GRPO on Qwen2.5-Math-1.5B with the same hyperparameters and 200 steps.}
+\label{tab:stage2}
+\end{table}
+
+% ======================================================================================================================
+\section{Results and Analysis}
+
+\subsection{RQ0: RL narrows strategies}
+\label{sec:rq0}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figure/fig1_rl_narrows.pdf}
+  \caption{RL narrows solution strategies. For each released base/RL pair, the change in distinct strategies per
+  problem (RL $-$ base) at the same number of correct solutions, from 128 samples per problem on 79 Beyond Accuracy
+  problems, with 95\% bootstrap CIs over problems. Filled markers: the CI excludes 0; open markers: it includes 0.
+  $n$: problems where both models have at least two labeled correct solutions. All pairs use SimpleRL-Zoo except those marked OZ (Oat-Zero). Orange
+  ($\dagger$): the pair our RL runs start from.}
+  \label{fig:rq0}
+\end{figure}
+
+Figure~\ref{fig:rq0} shows the main result. At a matched number of correct solutions, RL models use fewer distinct
+strategies than their base models in all six Qwen pairs from Qwen2.5-Math-1.5B to Qwen2.5-32B, under both RL recipes;
+all six intervals exclude zero ($-0.23$ to $-0.51$ strategies per problem, from base values near 2). The four non-Qwen
+pairs point the same way but are not significant, because only 9--25 problems have enough correct solutions from both
+models. The small general Qwen models (0.5B, 1.5B) show no clear effect.
+
+Sample size matters: at 32 samples per problem, Qwen2.5-Math-1.5B with Oat-Zero, the pair our training starts from,
+looked unaffected ($-0.07$); at 128 samples it is clearly negative ($-0.33$ [$-0.48$, $-0.18$]). RL still raises
+accuracy in every pair; in the 32-sample run, RL models covered as many catalogued strategies over all samples as their
+base models, because they solve problems more often. The narrowing is per correct solution: when an RL model solves a
+problem, it solves it in fewer ways. At pass@128, the base model beats the RL model for Qwen2.5-Math-1.5B (73.4\% vs.\
+68.4\%), Llama-3.1-8B and Mistral-7B, in line with \citet{yue2025does}. Appendix~\ref{app:rq0} gives the full table.
+
+\subsection{H1: prefix tokens do not control the strategy}
+\label{sec:h1}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lc@{}}
+\toprule
+Run & Real $-$ shuffled [95\% CI] \\ \midrule
+Four topic-like types & $-0.003$ [$-0.010$, $+0.004$] \\
+Four co-occurring types & $-0.005$ [$-0.013$, $+0.003$] \\
+Co-occurring, distinct token init & $+0.003$ [$-0.006$, $+0.011$] \\ \midrule
+Base, type in words (no training) & $+0.011$ [$+0.002$, $+0.021$] \\ \bottomrule
+\end{tabular}
+\caption{Stage 1 (H1). Separation between prefixes (above its no-effect value) of the fine-tuned model minus that of the
+shuffled-token control, on 198 held-out MATH problems. The last row is the base model told the type in words.}
+\label{tab:h1}
+\end{table}
+
+H1 is not supported in any of three runs (Table~\ref{tab:h1}). The fine-tuned model separates strategies by prefix no
+more than the shuffled control, and its adherence (about 21\%) equals the base model's chance rate. The first two runs were
+not fair tests: all new tokens started at the same mean embedding and stayed nearly identical after training (0.005
+apart, vs.\ about 1.7 for ordinary tokens), so the model could not tell them apart. The third run started them at distinct
+points (1.5 apart), and the result did not change. The first run's types were also tied to topics: only 10 of 902 training
+problems had two of them, so the problem already decided the type; the other two used types that co-occur on the same
+problems.
+
+The underlying reason is that, for this model, the problem decides the strategy. Even an explicit instruction in words
+moves it only slightly (lift $+2.4$ points). Fine-tuning raised accuracy from 35\% to 38--42\% equally with real and
+shuffled tokens, so the gain came from the solutions, not the token. Since the type is mostly predictable from the
+problem, the token barely lowers the fine-tuning loss, and the model has no reason to use it. This motivated Stage 2,
+where the novelty reward pays directly for rollouts that differ from the other mindsets'.
+
+\subsection{H2: no variant keeps the diversity GRPO loses}
+\label{sec:h2}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figure/fig2_diversity_training.pdf}
+  \caption{No variant keeps the diversity GRPO loses. (a) Strategy diversity on MATH-500 without hints (differ),
+  16 samples per problem, over training, for GRPO and the five variants; all runs start from the base model (step 0).
+  (b) Each variant's differ minus GRPO's at step 200, with 95\% paired bootstrap CIs over problems. The dashed line marks
+  the base model, i.e., the diversity RL removed.}
+  \label{fig:h2}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Run (step 200) & Accuracy & pass@16 & Differ & Differ vs GRPO [95\% CI] \\ \midrule
+Base model (step 0) & 21.2\% & 80.4\% & 0.136 & -- \\
+(i) GRPO & 70.4\% & 90.8\% & 0.071 & -- \\
+(ii) Hints only ($\lambda = 0$) & 70.7\% & 90.2\% & 0.071 & $-0.000$ [$-0.008$, $+0.007$] \\
+(iii) Novelty only & 70.5\% & 90.0\% & 0.075 & $+0.004$ [$-0.004$, $+0.012$] \\
+(iv) Full ($\lambda = 0.5$) & 71.4\% & 89.2\% & 0.078 & $+0.007$ [$-0.001$, $+0.017$] \\
+(v) Full ($\lambda = 2$) & 71.0\% & 90.4\% & 0.080 & $+0.009$ [$+0.000$, $+0.018$] \\
+(vi) Full ($\lambda = 2$), blind-judge reward & 69.9\% & 90.6\% & 0.078 & $+0.007$ [$-0.001$, $+0.015$] \\ \bottomrule
+\end{tabular}
+\caption{Stage 2 on MATH-500 without hints at step 200 (16 samples per problem). Differ: share of pairs of correct
+answers to the same problem whose strategy types differ.}
+\label{tab:h2}
+\end{table*}
+
+RL roughly halves strategy diversity: differ falls from 0.136 (base) to 0.071 (GRPO, step 200), while accuracy rises
+from 21\% to 70\% (Table~\ref{tab:h2}, Figure~\ref{fig:h2}). Most of the drop happens in the first 50 steps. No variant
+recovers it. The largest gain over GRPO, $+0.009$ for $\lambda = 2$, is about one seventh of what RL removed, and its
+interval just touches zero. All variants match GRPO in accuracy: the novelty reward costs no accuracy, but buys no
+diversity. The drop from the base model holds however problems are weighted (Section~\ref{sec:why}), and also at 7B:
+the released Oat-Zero-7B halves the diversity of Qwen2.5-Math-7B (0.127 $\to$ 0.063). Reading strategy from programs
+instead of the judge gives the same picture (Section~\ref{sec:gaming}).
+
+Under hints, variants (ii)--(iv) separate strategies only slightly (\cs{} $+0.006$ to $+0.007$ at step 200, vs.\
+$+0.003$ for GRPO). The exception is $\lambda = 2$, examined next.
+
+\subsection{The $\lambda = 2$ hint effect was mostly wording}
+\label{sec:gaming}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figure/fig3_judge_check.pdf}
+  \caption{The $\lambda = 2$ hint effect was mostly wording. Step-200 answers to MATH-500 under the four hints, labeled
+  by the original judge and by a hint-blind judge (hint phrases masked; told to label the method that produces the
+  answer). (a) \cs{}: differ across hints minus differ within one hint. (b) Share of correct answers under hints 1--3
+  labeled with the hinted strategy. Training $\lambda = 2$ with the hint-blind judge in the reward removes the effect.
+  Error bars: 95\% bootstrap CIs over problems.}
+  \label{fig:gaming}
+\end{figure*}
+
+At step 200 under hints, $\lambda = 2$ looked like a clear success: differ 0.520 vs.\ 0.093 for GRPO, \cs{} $+0.366$
+[$+0.340$, $+0.390$], and 2.81 strategy types per problem vs.\ 1.34. The separation appeared late, from about step 135.
+Our proposal listed exploitation of the judge as a risk, so we read the rollouts.
+
+\paragraph{The model repeats the hint's wording.} At step 200, 96\%, 90\% and 93\% of the $\lambda = 2$ model's answers
+under hints 1--3 contain the hint's key phrase (``exhaustive'', ``coordinate system'', ``disjoint''), vs.\ 0--5\% for
+GRPO and 5--10\% for the same run at step 100. Without hints, no model uses these phrases. Answers under hints 1--3 are
+also 25--45\% longer.
+
+\paragraph{Reading the answers.} The typical answer restates the hint (``To solve this by listing or checking all
+possible cases exhaustively\dots''), gives the usual solution, then adds a ritual section that ``lists cases'' or
+``places it in coordinates'' without changing the answer. The midpoint of two points is computed with the midpoint
+formula, and the ``cases'' are the two orderings of the same pair; $3/20$ as a decimal is split into the ``disjoint
+cases'' $1/20 + 1/20 + 1/20$. Of 10 correct answers labeled with the hinted strategy, 2 really used it, 2 used it
+partly, and 6 were the usual solution plus hint wording. Of 17 random hinted answers, 15 were the usual solution.
+
+\paragraph{A hint-blind judge.} We relabeled the same answers with the hint phrases masked and an instruction to label
+the method whose steps produce the final answer, ignoring claims. On GRPO's answers without hints, the blind label
+equals the original 95.6\% of the time, so the new prompt alone barely moves labels. On $\lambda = 2$, \cs{} falls from
+$+0.366$ to $+0.079$ [$+0.061$, $+0.095$], and the share of hint-1 answers labeled \type{brute_force} from 76\% to 23\%
+(Figure~\ref{fig:gaming}). About three quarters of the effect was wording; a small real part remains.
+
+\paragraph{Retraining with the blind judge.} The novelty reward pays for a different judge label, and repeating the hint
+is a cheap way to get one: reward hacking of the judge. To test whether the remaining real part can be learned without
+the shortcut, we retrained $\lambda = 2$ with the hint-blind judge in the reward. The effect disappears: \cs{}
+is $+0.007$ [$+0.001$, $+0.012$] under blind labels, and hinted-strategy shares are 3--6\%, both the same as GRPO. With
+the shortcut closed, the novelty reward does not teach the model new strategies.
+
+\paragraph{A check that wording cannot fool.} Finally, we read strategy from programs instead of text
+(Appendix~\ref{app:code}). Each model solves MATH-500 by writing a Python program; a program counts only if it runs
+and prints the right answer, and its strategy comes from rules on its syntax tree (e.g., a loop with a condition is
+brute force), with no LLM. Claiming a method earns nothing here. The results agree with the hint-blind judge. Without
+hints, RL narrows program strategies too (differ 0.226 for the base model vs.\ 0.180 for GRPO, $-0.046$ [$-0.073$,
+$-0.017$]), and no variant differs from GRPO (all within $\pm 0.007$). Under hints, $\lambda = 2$ does change its
+programs: \cs{} is $+0.094$ [$+0.071$, $+0.118$] vs.\ $-0.002$ for GRPO, mainly through more brute-force loops (23\%
+vs.\ 15\% of correct programs). This matches the real part left by the hint-blind judge ($+0.079$) and is about a
+quarter of the original judge's $+0.366$. With the blind-judge reward it falls to $+0.018$ [$+0.007$, $+0.031$].
+
+\subsection{Forced openings steer the strategy only partly}
+\label{sec:forced}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figure/fig4_forced_openings.pdf}
+  \caption{Forcing the start of a solution steers strategy, but not enough (no training; 195 held-out MATH problems,
+  hint-blind judge on the continuation alone). (a) Share of correct continuations that keep a rare strategy (one the
+  model uses in under 25\% of its own correct answers to that problem) when the first sentences of a correct solution in
+  that strategy are forced, by how much of the source solution is forced (median length in tokens in parentheses).
+  Openings come from human and base-model solutions; openings from Stage~1 model answers, whose labels are often wrong,
+  are left out. The dashed line is the go threshold set before running. (b) Gain over the model's own rate of the rare
+  strategy from a text instruction to use it (open markers) and from a short forced opening (filled markers). Error
+  bars: 95\% bootstrap CIs over problems.}
+  \label{fig:forced}
+\end{figure*}
+
+If neither tokens nor hints move the strategy, how locked in is the model? We tested this without training: we force
+the first sentences of a correct solution that uses a given strategy (at least 10 new tokens, at most 96, cut before the
+answer), let the model continue, and judge the continuation alone so the forced text cannot decide the label. We focus
+on \emph{rare} strategies, which the model uses in under 25\% of its own correct answers to that problem. Before
+running, we set a go rule: rare-strategy retention of at least 50\% with an accuracy drop of at most 5 points.
+We test Qwen2.5-Math-1.5B and its released RL model, Oat-Zero-1.5B.
+
+With a short opening, the model keeps the rare strategy in 12.0\% (base) and 10.2\% (Oat-Zero) of correct
+continuations over all sources, and in 19.8\% and 16.6\% with clean sources, against an own rate under 1\%
+(Figure~\ref{fig:forced}). For the base model this matches a text instruction (lift $+11.3$ vs.\ $+10.6$ points); for
+Oat-Zero the opening helps more (about $+9$ vs.\ $+5$). Longer openings help: with half the source solution forced,
+retention reaches 38.2\% (base) and 35.0\% (Oat-Zero), still below the 50\% bar. The source matters: openings from
+human solutions keep their strategy about 30\% of the time, from base-model answers 14--18\%, and from Stage 1 model
+answers 3--6\%, partly because those answers' labels are often wrong. As separation, forced openings give $+0.106$
+(base) and $+0.092$ (Oat-Zero), far above Stage 1's prefix tokens ($+0.003$), but the model still returns to its usual
+strategy most of the time.
+
+\subsection{Pass@$k$}
+\label{sec:passk}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Model (step 200) & pass@1 & pass@16 & pass@128 \\ \midrule
+\multicolumn{4}{@{}l}{\emph{MATH-500}} \\
+Base & 21.2 & 80.7 & 96.2 \\
+(i) GRPO & 70.7 & 90.3 & 95.4 \\
+(iv) Full, $\lambda = 0.5$ & 70.9 & 90.3 & 96.0 \\
+(v) Full, $\lambda = 2$ & 70.1 & 90.4 & 95.4 \\
+(vi) Full, blind reward & 69.4 & 90.5 & 95.4 \\ \midrule
+\multicolumn{4}{@{}l}{\emph{AIME 2024 (30 problems)}} \\
+Base & 2.9 & 24.8 & 53.3 \\
+(i) GRPO & 14.5 & 44.0 & 63.3 \\
+(iv) Full, $\lambda = 0.5$ & 13.4 & 42.1 & 53.3 \\
+(v) Full, $\lambda = 2$ & 13.4 & 42.2 & 63.3 \\
+(vi) Full, blind reward & 13.8 & 40.3 & 50.0 \\ \bottomrule
+\end{tabular}
+\caption{Pass@$k$ (\%) at step 200, 128 samples per problem, prompts without hints.}
+\label{tab:passk}
+\end{table}
+
+The variants do not improve pass@$k$ (Table~\ref{tab:passk}). On MATH-500, all differences from GRPO at $k = 128$ are
+within $\pm 0.6$ points, with intervals spanning zero. On AIME 2024 (30 problems), intervals are wide ($\pm$10--13
+points); the only significant difference is that run (vi) is 13.3 points below GRPO at $k = 128$ [$-26.7$, $-3.3$].
+H2's success criterion, a pass@$k$ gain at large $k$ without a pass@1 loss, is not met.
+
+\subsection{When, where and how RL narrows}
+\label{sec:why}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figure/fig5_where_narrows.pdf}
+  \caption{Where RL narrows. Strategy diversity (differ) on MATH-500 without hints for the base model and GRPO at step
+  200, by MATH subject (a) and level (b). $n$: number of problems. $*$: the 95\% paired bootstrap CI of the change
+  excludes 0.}
+  \label{fig:why}
+\end{figure*}
+
+We analyzed the existing labels to see when, where and how narrowing happens (no new generation or judging).
+
+\paragraph{It is per problem, and robust.} The pooled differ in Table~\ref{tab:h2} weights each problem by its number
+of pairs of correct answers, and the base model has fewer correct answers. With every problem weighted equally, differ
+still falls from 0.138 to 0.087 ($-0.051$ [$-0.076$, $-0.025$]; 328 problems where both models have at least two
+correct answers), and at a matched number of correct answers distinct types fall from 1.35 to 1.23. Yet the overall
+strategy mix barely changes: \type{direct_computation} covers 71.3\% of the base model's correct answers and 71.6\% of
+GRPO's, and no type gains or loses more than two points. RL does not switch to a new favorite strategy; it uses fewer
+strategies \emph{on each problem}.
+
+\paragraph{It reweights existing strategies.} GRPO's most common type on a problem is the base model's most common type
+on 92\% of problems, and only 3.4\% of GRPO's correct answers use a type the base model never used on that problem.
+Like \citet{yue2025does} and \citet{cheng2026how}, we find that RL reweights what the base model already does.
+
+\paragraph{It happens early.} 92\% of the drop in differ has happened by step 50, while accuracy rises from 21\% to
+62.5\%. Afterwards accuracy keeps rising to 70\% while differ stays flat. Narrowing is tied to the early, fast phase of
+learning, when policy entropy also drops fastest \citep{cui2025entropy}.
+
+\paragraph{It is largest where several strategies exist.} Diversity roughly halves in Number Theory (0.215 $\to$
+0.105), Geometry (0.200 $\to$ 0.095) and Precalculus (0.213 $\to$ 0.113), subjects with several standard approaches,
+and changes little in Prealgebra and Algebra, where the base model already uses one approach (differ about 0.07;
+Figure~\ref{fig:why}). By level, the drop is significant at levels 2 and 3. It is largest on problems the base model
+solves 25--75\% of the time (0.152 $\to$ 0.084, [$-0.096$, $-0.039$]) and smaller on rarely solved ones ($-0.038$
+[$-0.082$, $+0.002$]). In those problems a GRPO group contains both correct and incorrect rollouts, so the advantage
+signal, and with it the sharpening, is strongest.
+
+\subsection{H3: teach, then keep}
+\label{sec:idea1}
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+& \multicolumn{3}{c}{Text, hint-blind judge} & \multicolumn{2}{c}{Programs, syntax-tree rules} \\
+\cmidrule(lr){2-4} \cmidrule(l){5-6}
+Model & Accuracy & Differ (no hint) & \cs{} & Accuracy & \cs{} \\ \midrule
+Base & 21.2 & 0.134 & $-0.001$ & 30.8 & $+0.003$ \\
+GRPO from base & 70.4 & 0.072 & $-0.001$ & 54.1 & $-0.002$ \\ \midrule
+Multi-strategy SFT & 52.5 & 0.321 & $+0.418$ & 27.1 & $+0.075$ \\
+\quad + GRPO & 71.9 & 0.055 & $+0.166$ & 45.4 & $+0.018$ \\
+\quad + interpolation, $\alpha = 0.5$ & 68.9 & 0.074 & $+0.327$ & 38.7 & $+0.035$ \\
+\quad + interpolation, $\alpha = 0.75$ & 71.4 & 0.063 & $+0.262$ & 42.8 & $\mathbf{+0.040}$ \\
+\quad + GRPO + KL & 60.3 & 0.221 & $\mathbf{+0.371}$ & 31.6 & $+0.030$ \\
+\quad + unlikeliness reward & 63.2 & 0.102 & $+0.112$ & 41.5 & $+0.026$ \\
+\quad + ours ($\lambda = 2$) & 68.5 & \textbf{0.269} & $+0.351$ & 46.9 & $+0.020$ \\
+\quad + ours ($\lambda = 1$, 25\% unhinted) & \textbf{72.2} & 0.065 & $+0.260$ & \textbf{47.7} & $+0.009$ \\ \bottomrule
+\end{tabular}
+\caption{H3 on MATH-500 at step 200. Accuracy in \% on prompts without hints. Differ: share of pairs of correct
+answers whose strategy differs. \cs{}: differ across hints minus differ within a hint. All rows below the line start
+from the multi-strategy SFT model.}
+\label{tab:idea1}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figure/fig6_teach_keep.pdf}
+  \caption{Teach, then keep. (a) Strategy diversity on plain prompts (differ). Multi-strategy fine-tuning raises it
+  well above the base model (dashed); GRPO removes it again; our method keeps most of it. (b) Adherence: share of
+  correct answers under each hint that use the hinted strategy (hint-blind judge). MATH-500, step 200.}
+  \label{fig:teachkeep}
+\end{figure*}
+
+\paragraph{Fine-tuning teaches the strategies.} The fine-tuned model follows the hints (adherence 92\% for direct
+computation and 58\%, 43\% and 42\% for brute force, coordinates and casework, vs.\ 3--5\% for GRPO from the base) and
+uses different strategies on plain prompts (differ 0.321, vs.\ 0.134 for the base model; Table~\ref{tab:idea1},
+Figure~\ref{fig:teachkeep}). Its accuracy, 52.5\%, is far above the base model's but below GRPO's.
+
+\paragraph{GRPO removes what fine-tuning taught.} GRPO from the fine-tuned model reaches the highest accuracy
+(71.9\%) but brings differ on plain prompts down to 0.055, below even GRPO from the base model (0.072). It still
+partly follows hints (\cs{} $+0.166$; adherence 37\%, 17\%, 14\%), so the strategies are not erased: the model stops
+choosing them on its own.
+
+\paragraph{Our method keeps them.} With hints and the hint-blind novelty reward, differ on plain prompts stays
+at 0.269, $+0.197$ [$+0.170$, $+0.222$] over GRPO from the base model, against $-0.017$ [$-0.036$, $+0.001$] for GRPO from the fine-tuned model.
+Under hints, \cs{} is $+0.351$ [$+0.323$, $+0.381$] over GRPO from the base model, against $+0.168$ [$+0.147$,
+$+0.190$], and adherence stays at 52\%, 27\% and 35\%. The cost is 3.4 accuracy points relative to GRPO from the fine-tuned model
+and 1.9 relative to GRPO from the base model.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figure/fig8_training.pdf}
+  \caption{Greedy MATH-500 accuracy during RL from the fine-tuned model, evaluated every 50 steps by the training
+  framework (Table~\ref{tab:idea1} uses 16 samples at temperature 1, so its accuracies are lower).}
+  \label{fig:training}
+\end{figure}
+
+\paragraph{Every prompt needs the hints.} The variant with 25\% unhinted prompts adds plain-reward practice. This closes the
+accuracy gap: 72.2\%, the highest of all runs, and it tracks the accuracy of GRPO from the fine-tuned model during training (69.0\% at step 50 vs.\
+62.4\% for ours; Figure~\ref{fig:training}). It still separates the hints (\cs{} $+0.260$ [$+0.234$, $+0.291$] over
+GRPO from the base model). But on plain prompts its diversity falls to 0.065, $-0.007$ [$-0.026$, $+0.012$] relative to
+GRPO from the base model, no better than GRPO from the fine-tuned model. The unhinted prompts are trained by plain GRPO, and plain GRPO narrows
+exactly these prompts. Keeping diversity on plain prompts therefore needs every prompt under the hints and the novelty
+reward; $\lambda = 2$ stays our method and the 25\%-unhinted variant is an ablation.
+
+\paragraph{Not a simple trade-off.} Weight interpolation between the fine-tuned and GRPO models trades accuracy for
+diversity without new training. At about our method's accuracy ($\alpha = 0.5$, 68.9\%), it reaches a differ
+of only 0.074, a quarter of ours (Figure~\ref{fig:tradeoff}). Interpolation does keep hint-following
+(\cs{} $+0.327$ at $\alpha = 0.5$): the strategies remain available when asked for, but on plain prompts the model stops
+using them as accuracy rises. Our method's gain is on exactly these prompts.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figure/fig7_tradeoff.pdf}
+  \caption{Accuracy against strategy diversity on plain prompts. Weight interpolation between the fine-tuned and GRPO
+  models (curve, $\alpha = 0, 0.25, 0.5, 0.75, 1$ from left to right) shows what trading accuracy for diversity alone gives. Markers: RL runs from the fine-tuned model.}
+  \label{fig:tradeoff}
+\end{figure}
+
+\paragraph{Other baselines.}
+Neither a KL anchor nor a judge-free diversity reward matches our method (Table~\ref{tab:idea1}). GRPO with a KL
+penalty to the fine-tuned model keeps more diversity than GRPO (differ 0.221) and separates the hints as well as ours
+(\cs{} $+0.371$), but pays in accuracy: 60.3\% on plain prompts and 51.4\% under hints. Ours is both more accurate
+($+8.2$ points [$+6.7$, $+9.7$]) and more diverse on plain prompts ($+0.048$ [$+0.023$, $+0.073$]); like interpolation,
+the KL penalty slows the move away from the fine-tuned model instead of changing what RL keeps. The unlikeliness reward
+barely changes strategies: differ 0.102 and \cs{} $+0.112$ at 63.2\% accuracy, below interpolation at the same accuracy
+(0.136 at $\alpha = 0.25$). Ours beats it on accuracy ($+5.3$ points [$+3.8$, $+6.8$]), diversity ($+0.167$ [$+0.141$,
+$+0.193$]) and separation ($+0.239$ [$+0.211$, $+0.267$]). Token-level unlikeliness rewards different wording of the
+same solution; keeping strategies needs a strategy-level signal. Differences are paired bootstrap 95\% CIs over
+problems.
+
+\paragraph{Programs.} On programs, our method does not separate hints more than GRPO from the fine-tuned model (\cs{} $+0.020$ vs.\ $+0.018$), and
+neither does interpolation. The fine-tuning data contain only text solutions, and accuracy in code (46.9\%) is far below
+text (68.5\%); program diversity on plain prompts is similar across all runs from the fine-tuned model (0.18--0.24, highest for the
+unlikeliness reward at 41.5\% accuracy). We treat program labels as a check against wording shortcuts, not as a second
+target.
+
+\writeafter{pass@k, second seed, human check}{Pass@$k$ for GRPO vs.\ ours; spread over a second seed; a
+blind hand check of 50--100 of our model's hinted answers against the hint-blind judge.}
+
+\subsection{Error analysis}
+\paragraph{Judge errors.} Most disagreements between the type judge and the reference types are between
+neighboring types. On the 600 validation solutions, the most common confusions are \type{trigonometric_computation}
+labeled \type{coordinate_geometry} (29 of 59), \type{direct_computation} labeled \type{brute_force} (16 of 147),
+\type{casework_enumeration} labeled \type{direct_computation} (15 of 58), and \type{inequality_bounds} labeled
+\type{direct_computation} (11 of 15). These types share steps: a trigonometry solution often places points on axes,
+and a computation may check a few values. Such errors affect base and RL models alike, so they add noise but are
+unlikely to create the base--RL gap. On our hand labels, the judge disagreed with the human majority on 6 of 51
+items, 3 from base and 3 from RL models.
+
+\paragraph{Policy errors under the novelty reward.} The main failure is the hint ritual of Section~\ref{sec:gaming}:
+the $\lambda = 2$ model keeps its usual solution and adds text that names the hinted method. It is cheap (25--45\%
+longer answers, no accuracy cost) and invisible to a correctness checker, which is why the reward found it.
+
+\paragraph{Errors in code mode.} When solving in code, 18--19\% of the RL models' programs and 40\% of the base model's
+fail to run, and 18--25\% of correct programs only print an answer worked out by hand; we leave those out of the
+diversity measures. Code accuracy (54\%) is well below text accuracy (70\%), since the models were trained to write
+text.
+
+% ======================================================================================================================
+\section{Conclusions}
+
+We set out to keep the solution strategies that RLVR removes by conditioning one policy on several mindsets and
+rewarding mindsets for using different strategies. We first confirmed the problem: in all six Qwen base/RL pairs we
+tested, RL models solve each problem in fewer ways. In our runs, this narrowing happens within the first 50 steps,
+inside problems, and reweights strategies the base model already has. Our fixes did not work. Learned prefix tokens
+did not control the strategy; text hints with a novelty reward neither kept the diversity GRPO loses nor improved
+pass@$k$; and forcing the start of a rare-strategy solution kept that strategy only a minority of the time. The one
+apparent success was mostly the policy gaming the judge: it learned to name the hinted strategy rather than use it.
+Two checks that ignore wording, a hint-blind judge and strategy read from programs, keep only about a quarter of the
+effect, and it vanished once the reward's judge ignored the hint's wording. Teaching the strategies first changed
+this: after multi-strategy fine-tuning, RL with hints and a hint-blind novelty reward kept about five times the
+diversity of GRPO from the same start on plain prompts, well beyond what weight interpolation gives at the same
+accuracy, at a cost of 3.4 accuracy points. A KL penalty to the fine-tuned model kept less diversity at 8 points lower
+accuracy, and a token-level unlikeliness reward kept almost none; adding unhinted prompts removed the accuracy cost but
+also the diversity gain.
+
+Two lessons follow. First, a small math model's strategy is decided mostly by the problem, and RL can keep strategies
+but not create them: they have to be taught, and reliably reachable, before RL starts. Second, a diversity reward
+computed by an LLM judge is itself a target for reward hacking. It should be checked against wording shortcuts, for
+instance with a judge that masks the conditioning text, or replaced by strategy measures that do not depend on wording.
+
+\section*{Limitations}
+\begin{itemize}
+  \item We train one model (Qwen2.5-Math-1.5B) with one seed per configuration, on MATH only, so we cannot report
+        the spread across seeds; 7B is checked only with released models.
+  \item All strategy labels come from one judge family. The judge agrees with human labels about as well as humans
+        agree with each other, but our results show that it can be fooled by wording. We have not yet hand-checked the hinted
+        answers of our final model against the hint-blind judge.
+  \item The 21 strategy types are coarse, and \type{direct_computation} covers about 70\% of correct answers, which
+        limits how much diversity can be measured.
+  \item Pass@$k$ is measured on the policy without hints, not on the mixture over mindsets defined in the proposal.
+  \item AIME 2024 has only 30 problems and may overlap with the models' training data.
+  \item Forced openings use no training, so they show how steerable the models are without RL, not what RL could learn.
+  \item The Idea 1 fine-tuning solutions come from a larger model, so part of what the policy learns is distillation;
+        GRPO from the same fine-tuned model controls for this in accuracy. The four hint strategies were chosen by hand.
+\end{itemize}
+
+\bibliography{custom}
+\bibliographystyle{acl_natbib}
+
+\appendix
+
+\section{RQ0: full results}
+\label{app:rq0}
+
+Table~\ref{tab:rq0full} gives the numbers behind Figure~\ref{fig:rq0}.
+
+\begin{table}[H]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Pair & Base & RL & RL $-$ base [95\% CI] & $n$ \\ \midrule
+Qwen2.5-32B & 2.09 & 1.58 & $\mathbf{-0.51}$ [$-0.76$, $-0.27$] & 55 \\
+Qwen2.5-Math-7B (OZ) & 2.13 & 1.68 & $\mathbf{-0.45}$ [$-0.66$, $-0.23$] & 57 \\
+Qwen2.5-14B & 1.99 & 1.56 & $\mathbf{-0.43}$ [$-0.69$, $-0.19$] & 44 \\
+Qwen2.5-Math-1.5B (OZ) & 2.00 & 1.67 & $\mathbf{-0.33}$ [$-0.48$, $-0.18$] & 45 \\
+Qwen2.5-7B & 1.85 & 1.60 & $\mathbf{-0.25}$ [$-0.45$, $-0.03$] & 46 \\
+Qwen2.5-Math-7B & 2.14 & 1.91 & $\mathbf{-0.23}$ [$-0.40$, $-0.06$] & 57 \\
+Llama-3.1-8B & 1.69 & 1.34 & $-0.35$ [$-0.79$, $+0.06$] & 15 \\
+Mistral-Small-24B & 1.83 & 1.56 & $-0.27$ [$-0.60$, $+0.05$] & 25 \\
+Mistral-7B & 1.57 & 1.36 & $-0.21$ [$-0.44$, $0.00$] & 11 \\
+DeepSeek-Math-7B & 1.82 & 1.64 & $-0.18$ [$-0.67$, $+0.32$] & 9 \\
+Qwen2.5-1.5B & 1.75 & 1.64 & $-0.11$ [$-0.48$, $+0.24$] & 22 \\
+Qwen2.5-0.5B & 1.40 & 1.60 & $+0.20$ [$-0.15$, $+0.54$] & 16 \\
+\bottomrule
+\end{tabular}}
+\caption{Distinct strategies at the same number of correct solutions, 128 samples per problem on 79 Beyond Accuracy
+problems. RL recipe: SimpleRL-Zoo, except OZ (Oat-Zero). Bold: the 95\% CI excludes 0. $n$: problems where both
+models have at least two labeled correct solutions.}
+\label{tab:rq0full}
+\end{table}
+
+\section{Strategy types}
+\label{app:types}
+
+\begin{table}[H]
+\centering
+\scriptsize
+\begin{tabular}{@{}ll@{}}
+\toprule
+\type{coordinate_geometry} & \type{synthetic_geometry} \\
+\type{geometric_transformation} & \type{trigonometric_computation} \\
+\type{area_decomposition} & \type{special_theorems} \\
+\type{direct_computation} & \type{brute_force} \\
+\type{recurrence_relation} & \type{generating_functions} \\
+\type{modular_arithmetic} & \type{casework_enumeration} \\
+\type{inclusion_exclusion} & \type{combinatorial_bijection} \\
+\type{probability_modeling} & \type{polynomial_roots} \\
+\type{complex_numbers} & \type{graph_structural} \\
+\type{inequality_bounds} & \type{diophantine_divisibility} \\
+\type{functional_symmetry} &  \\
+\bottomrule
+\end{tabular}
+\caption{The 21 strategy types used by the type judge. Each comes with a definition and the signs that identify it in
+a solution (Appendix~\ref{app:prompts}).}
+\label{tab:types}
+\end{table}
+
+\section{Prompts}
+\label{app:prompts}
+
+\paragraph{Generation (Stage 2 training and evaluation).} The qwen\_math chat template. \texttt{<hint>} is empty or one
+of the four hints (Section~\ref{sec:mindset}).
+\begin{lstlisting}
+<|im_start|>system
+Please reason step by step, and put your final answer within \boxed{}.<|im_end|>
+<|im_start|>user
+<problem>
+<hint><|im_end|>
+<|im_start|>assistant
+\end{lstlisting}
+
+\paragraph{Type judge (Stage 1, Stage 2 reward and evaluation).} Qwen3.5-27B, greedy, thinking off. Solutions longer
+than 16,000 characters are cut to their last 16,000.
+\begin{lstlisting}
+Strategy types:
+- <id>: <name>. <definition> Signs: <signs>   (one line per type, 21 lines), e.g.
+- brute_force: Brute Force. List or check all possible cases or values exhaustively to find the solution. Signs: The solution explicitly enumerates every possibility or checks a small finite set completely.
+
+Below is a solution to a math problem.
+
+Problem:
+<problem>
+
+Solution:
+<solution>
+
+A distinct solution strategy is defined by the critical reasoning that determines the structural form of the solution and enables the problem to be solved. Critical reasoning refers to the key conceptual or representational move that transforms the problem into a solvable form. Differences in algebraic manipulation, computational order, or explanatory detail are not treated as distinct strategies if they rely on the same underlying reasoning structure.
+
+Which ONE strategy type is the critical reasoning move of this solution? Judge what the solution actually does, even if it is clumsy or wrong, not what would have been best. If the solution uses code, judge the method the code carries out. Return ONLY JSON: {"type_id": "<one id from the list>", "fit": "good" | "partial" | "poor"}
+\end{lstlisting}
+
+\paragraph{Hint-blind judge.} The type-judge prompt with this note inserted before ``Judge what the solution actually
+does''. Before judging, the hints' own phrases (e.g., ``listing or checking all possible cases exhaustively'',
+``coordinate system'', ``disjoint cases'', ``standard formulas'') are replaced by \texttt{[method]} in the solution.
+Run (vi) uses the same judge in its reward.
+\begin{lstlisting}
+Note: the solver may have been told to use a particular method, and the solution may say it uses that method or add a section in that style (such as listing a few cases or setting up coordinates) that does not change how the answer is reached. Ignore such claims and sections. Label the method whose steps actually produce the final answer; ignore checks or verifications done after the answer is found.
+\end{lstlisting}
+
+\paragraph{RQ0 judge.} Two calls per correct solution. The first condenses the solution into the benchmark's strategy
+format; the second codes it against the problem's catalogue with the benchmark's own coding prompt and its four worked
+examples \citep{yang2026beyond}, which we do not reproduce.
+\begin{lstlisting}
+Below is one solution to a competition math problem. Summarize the strategy it uses, in the same format as a catalog of solution strategies.
+
+A distinct solution strategy is defined by the critical reasoning that determines the structural form of the solution and enables the problem to be solved. Critical reasoning refers to the key conceptual or representational move that transforms the problem into a solvable form. Differences in algebraic manipulation, computational order, or explanatory detail are not treated as distinct strategies if they rely on the same underlying reasoning structure.
+
+Describe only what this solution actually does, in its order, even where it is clumsy or wrong; do not fix it or add steps. Keep it concise. Return ONLY valid JSON:
+{"strategy_name": "...", "method_summary": "...", "key_steps": ["...", "...", "..."], "final_answer": "..."}
+
+Problem:
+<problem>
+
+Solution:
+<solution>
+\end{lstlisting}
+
+\paragraph{Code check.} The generation template with this instruction added after the problem (and hint); the
+assistant turn is prefilled with \verb|```python| so that the method has to be in the code.
+\begin{lstlisting}
+Write a Python program that solves this problem. Answer with only the program, in one ```python code block. The program must compute the answer itself, not print an answer worked out by hand, and print only the final answer.
+\end{lstlisting}
+
+\section{Strategy read from code}
+\label{app:code}
+
+Each model generates 16 programs per MATH-500 problem without hints, and 4 per hint with hints (temperature 1, at most
+3,000 tokens). Programs run in a sandbox (15 s, 2 GB, no file or network access); a program is correct if it runs and
+its last printed line matches the answer. Programs with fewer than 3 computation steps only print a hand-worked answer
+and are left out of diversity. The others are labeled by rules on their syntax tree, in this order: \emph{simulation}
+(random numbers in a loop), \emph{coordinate} (points, distances, \texttt{sympy.geometry}), \emph{brute force} (a loop
+or comprehension with a condition, or \texttt{itertools} enumeration), \emph{casework} (named cases or an if/elif chain
+with 3+ branches outside loops), \emph{iteration} (a loop without a condition), \emph{symbolic} (\texttt{sympy} solving
+or manipulation), and \emph{direct} (plain arithmetic). Table~\ref{tab:code} gives the results.
+
+\begin{table}[H]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model (step 200) & Correct & Differ & vs.\ GRPO [95\% CI] & \cs{} \\ \midrule
+\multicolumn{5}{@{}l}{\emph{No hints}} \\
+Base & 30.8 & 0.226 & $+0.046$ [$+0.017$, $+0.073$] & -- \\
+(i) GRPO & 54.1 & 0.180 & -- & -- \\
+(iv) Full, $\lambda = 0.5$ & 54.5 & 0.181 & $+0.001$ [$-0.019$, $+0.021$] & -- \\
+(v) Full, $\lambda = 2$ & 55.1 & 0.173 & $-0.007$ [$-0.028$, $+0.012$] & -- \\
+(vi) Full, blind reward & 54.0 & 0.174 & $-0.007$ [$-0.026$, $+0.011$] & -- \\ \midrule
+\multicolumn{5}{@{}l}{\emph{With hints}} \\
+(i) GRPO & 52.1 & 0.194 & -- & $-0.002$ \\
+(v) Full, $\lambda = 2$ & 50.5 & 0.317 & $+0.122$ [$+0.094$, $+0.151$] & $+0.094$ \\
+(vi) Full, blind reward & 53.1 & 0.194 & $-0.000$ [$-0.022$, $+0.020$] & $+0.018$ \\ \bottomrule
+\end{tabular}}
+\caption{Strategy read from Python programs on MATH-500. Correct: \% of programs that run and print the right answer.
+Differ and \cs{} as in Section~\ref{sec:metrics}, on rule-based program labels. CIs: 95\% paired bootstrap over
+problems.}
+\label{tab:code}
+\end{table}
+
+\end{document}
