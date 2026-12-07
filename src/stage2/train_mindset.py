@@ -53,6 +53,9 @@ class MindsetArgs(tz.ZeroMathArgs):
     # Nov 28: mask the hints' own phrases in the rollout and use the hint-blind judge prompt (src/judge.py), so the
     # novelty reward can't be earned by repeating the hint's wording (out/stage2/hint_check.md)
     blind_judge: bool = False
+    # Dec 4 (Idea 1 run D): share of problems per step trained with NO hint (all G rollouts get the plain prompt and the
+    # plain correctness reward, no judging), so the model keeps practising the no-hint setting that MATH-500 tests
+    nohint_frac: float = 0.0
 
 
 class MindsetActor(tz.ZeroMathActor):
@@ -73,6 +76,7 @@ class MindsetActor(tz.ZeroMathActor):
             # every judged group, for checking later whether the mindsets drift onto different types
             self.types_log = os.path.join(save_path, f"types_actor{actor_id}.jsonl")
         self.n_steps = 0
+        self.actor_id = actor_id
 
     def with_mindset(self, formatted, m):
         if not self.args.num_mindsets:
@@ -120,7 +124,11 @@ class MindsetActor(tz.ZeroMathActor):
         M, G = self.M, self.args.num_samples
         sp = self.sampling_params.clone()
         sp.n = G // M
-        expanded = [self.with_mindset(f, m) for f in formatted_prompts for m in range(M)]
+        # no-hint problems this step (--nohint_frac): plain prompt for all G rollouts, marked mindset -1
+        rng = np.random.default_rng([self.args.seed, self.actor_id, self.n_steps])
+        nohint = [bool(self.args.num_mindsets) and rng.random() < self.args.nohint_frac for _ in formatted_prompts]
+        expanded = [f if nohint[i] else self.with_mindset(f, m) for i, f in enumerate(formatted_prompts)
+                    for m in range(M)]
         st = time.time()
         outputs = self.generate(expanded, sp)
         info["actor/generate_time"] = time.time() - st
@@ -136,7 +144,7 @@ class MindsetActor(tz.ZeroMathActor):
                     ptok[i].append(o.prompt_token_ids)
                     rids[i].append(c.token_ids)
                     rlogp[i].append([item[c.token_ids[t]].logprob for t, item in enumerate(c.logprobs)])
-                    mind[i].append(m)
+                    mind[i].append(-1 if nohint[i] else m)
                     no_eos[i].append(c.finish_reason == "length")
                     lens.append(len(c.token_ids))
 
@@ -153,6 +161,10 @@ class MindsetActor(tz.ZeroMathActor):
         for m in range(M):
             info[f"actor/accuracy_mindset{m}"] = float(np.mean([correct[i][j] for i in range(len(prompts))
                                                                  for j in range(G) if mind[i][j] == m]))
+        if any(nohint):
+            info["actor/nohint_problems"] = int(sum(nohint))
+            info["actor/accuracy_nohint"] = float(np.mean([correct[i][j] for i in range(len(prompts)) if nohint[i]
+                                                           for j in range(G)]))
         # share of rollouts repeating a hint's wording (the λ 2 run's shortcut), overall and per mindset
         echo = [[has_hint_words(t) for t in row] for row in cand]
         info["actor/hint_echo"] = float(np.mean(echo))
@@ -164,20 +176,22 @@ class MindsetActor(tz.ZeroMathActor):
         if self.args.novelty_lambda > 0:
             st = time.time()
             jobs = {(i, j): self.pool.submit(self.judge_type, prompts[i], cand[i][j])
-                    for i in range(len(prompts)) for j in range(G) if correct[i][j]}
+                    for i in range(len(prompts)) for j in range(G) if correct[i][j] and not nohint[i]}
             types = [[jobs[(i, j)].result() if (i, j) in jobs else None for j in range(G)] for i in range(len(prompts))]
             info["actor/judge_time"] = time.time() - st
             info["actor/judged"] = len(jobs)
             info["actor/judge_untyped"] = sum(t not in self.type_ids for row in types for t in row if t is not None)
             nus = []
             for i in range(len(prompts)):
+                if nohint[i]:  # plain correctness reward
+                    continue
                 nu = self.novelty(mind[i], list(correct[i]), types[i])
                 nus += [n for n, c in zip(nu, correct[i]) if c]
                 final[i] = correct[i] * (1 + self.args.novelty_lambda * np.array(nu))
             info["actor/novelty_mean"] = float(np.mean(nus)) if nus else 0.0
             # how many distinct types per problem among correct rollouts, and per mindset
             info["actor/types_per_problem"] = float(np.mean([len({t for t in row if t in self.type_ids}) or 0
-                                                             for row in types]))
+                                                             for i, row in enumerate(types) if not nohint[i]] or [0]))
             # do the mindsets separate? share of typed correct pairs with different types, across mindsets vs
             # within one mindset (cross > same means the mindset, not just the sampling, changes the strategy)
             cross, same = [], []
@@ -192,7 +206,7 @@ class MindsetActor(tz.ZeroMathActor):
                 for i in range(len(prompts)):
                     f.write(json.dumps({"step": self.n_steps, "problem": prompts[i], "mindset": mind[i],
                                         "correct": [bool(c) for c in correct[i]], "type": types[i],
-                                        "echo": echo[i]}) + "\n")
+                                        "echo": echo[i], "nohint": nohint[i]}) + "\n")
         self.n_steps += 1
         logging.info(f"actor reward {final.mean():.3f}, accuracy {correct.mean():.3f}")
 

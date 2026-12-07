@@ -43,10 +43,11 @@ TYPES = ROOT / "data" / "types" / "types.json"
 EVAL_DATA = "/data/szp6118/understand-r1-zero/datasets/evaluation_suite"
 STATUS = S2 / "main_status.log"
 RUNS = ["iv_full", "i_grpo", "iii_novelty", "ii_mindsets"]
-ORDER = ["base", "i_grpo", "ii_mindsets", "iii_novelty", "iv_full", "iv_full_l2", "base7b", "oatzero7b"]  # report order
+ORDER = ["base", "i_grpo", "ii_mindsets", "iii_novelty", "iv_full", "iv_full_l2", "iv_full_l2_blind", "base7b", "oatzero7b"]  # report order
 NAMES = {"base": "base model", "i_grpo": "(i) plain GRPO", "ii_mindsets": "(ii) mindsets only",
          "iii_novelty": "(iii) novelty only", "iv_full": "(iv) full method",
          "iv_full_l2": "(iv) full method, λ 2",
+         "iv_full_l2_blind": "(iv) full method, λ 2, hint-blind judge",  # scripts/stage2_blind.sh
          "base7b": "Math-7B base", "oatzero7b": "Math-7B Oat-Zero (released plain RL)"}  # scripts/check7b.sh
 NOVELTY_RUNS = {"iv_full", "iii_novelty"}
 STEPS = [50, 100, 150, 200]
@@ -279,6 +280,9 @@ def all_tasks():
     t += [(r, s, "hints") for s in HINT_STEPS for r in ("iv_full", "i_grpo", "ii_mindsets", "iii_novelty")]
     # Nov 28: the λ 2 rerun of the full method (scripts/stage2_extra.sh), queued by scripts/ckpt_eval_l2.sh
     t += [("iv_full_l2", s, "plain") for s in STEPS] + [("iv_full_l2", s, "hints") for s in HINT_STEPS]
+    # Nov 30: the λ 2 rerun with the hint-blind judge in training (scripts/stage2_blind.sh), queued by scripts/eval_blind.sh
+    # (step-200 hints first: it is the one compared with the first λ 2 run under the hint-blind judge)
+    t += [("iv_full_l2_blind", s, "hints") for s in HINT_STEPS[::-1]] + [("iv_full_l2_blind", s, "plain") for s in STEPS]
     return t
 
 

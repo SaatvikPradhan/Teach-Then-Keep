@@ -20,6 +20,7 @@ TEXTS=/data/szp6118/Multitudes/data/stage2/mindset_texts.json
 JUDGE=http://localhost:8417/v1
 STATUS=$OUT/main_status.log
 RUNS=${RUNS:-"iv_full i_grpo iii_novelty ii_mindsets"}
+SUF=${SUF:-}  # Dec 2: extra seeds save to main_<run><SUF> (e.g. SUF=_seed2); --rnd-seed gives a new seed each run
 
 declare -A FLAGS=(
   [iv_full]="--num_mindsets 4 --mindset_form text --mindset_texts $TEXTS --novelty_lambda 0.5"
@@ -29,13 +30,13 @@ declare -A FLAGS=(
 )
 
 for R in $RUNS; do
-  L=$OUT/main_$R.log
+  L=$OUT/main_$R$SUF.log
   if [[ "${FLAGS[$R]}" == *"novelty_lambda 0.5"* ]] && ! curl -s -m 10 $JUDGE/models > /dev/null; then
     echo "$R SKIPPED: judge not answering at $JUDGE $(date)" | tee -a $STATUS
     continue
   fi
-  echo "$R start on GPUs $GPUS $(date)" | tee -a $STATUS | tee $L
-  SAATVIK_TAG=oat-main-$R python /data/szp6118/Multitudes/src/stage2/run_oat.py \
+  echo "$R$SUF start on GPUs $GPUS $(date)" | tee -a $STATUS | tee $L
+  SAATVIK_TAG=oat-main-$R$SUF python /data/szp6118/Multitudes/src/stage2/run_oat.py \
       --script /data/szp6118/Multitudes/src/stage2/train_mindset.py \
       --critic_type drgrpo --gpus $NG --enable_prefix_caching --collocate --vllm_sleep --vllm_gpu_ratio 0.35 \
       --gradient-checkpointing --flash-attn --bf16 --rnd-seed --learning_rate 0.000001 --lr_scheduler constant \
@@ -47,7 +48,7 @@ for R in $RUNS; do
       --rollout_batch_size 48 --rollout_batch_size_per_device $PER --pi_buffer_maxlen_per_device $BUF \
       --eval_batch_size 200 --eval_steps 50 --eval_temperature 0 --eval_generate_max_length 3000 \
       --eval_data ./datasets/evaluation_suite --eval_input_key input --test_split aime,math \
-      ${FLAGS[$R]} --judge_url $JUDGE --save_path $OUT/main_$R 2>&1 | tee -a $L
+      ${FLAGS[$R]} --judge_url $JUDGE --save_path $OUT/main_$R$SUF 2>&1 | tee -a $L
   echo "$R exit ${PIPESTATUS[0]} $(date)" | tee -a $STATUS | tee -a $L
 done
 echo "all done $(date)" | tee -a $STATUS

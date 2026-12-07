@@ -32,7 +32,8 @@ from ckpt_eval import EV, NAMES, S2, TYPES, boot_ci, judge_up, per_problem, temp
 OUT = S2 / "ckpt_eval_blind"
 REPORT = S2 / "ckpt_eval_blind.md"
 URL = os.environ.get("JUDGE_URL", "http://localhost:8419/v1")
-FILES = ["iv_full_l2_s200_hints", "i_grpo_s200_hints", "iv_full_s200_hints", "i_grpo_s200_plain"]  # in run order
+FILES = ["iv_full_l2_s200_hints", "i_grpo_s200_hints", "iv_full_s200_hints", "i_grpo_s200_plain",
+         "iv_full_l2_blind_s200_hints"]  # in run order; the last added Nov 30 (scripts/eval_blind.sh)
 SANITY_PROBLEMS = 100  # plain file: first 100 problems only
 HINT_TYPE = {1: "brute_force", 2: "coordinate_geometry", 3: "casework_enumeration"}
 log = logging.getLogger("rejudge_blind")

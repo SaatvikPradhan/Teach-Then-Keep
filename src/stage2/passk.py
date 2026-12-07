@@ -31,9 +31,9 @@ from ckpt_eval import BASE, EVAL_DATA, S2, checkpoint, grade_one, template  # no
 
 OUT = S2 / "passk"
 REPORT = S2 / "passk.md"
-MODELS = ["base", "i_grpo", "iv_full", "iv_full_l2"]
+MODELS = ["base", "i_grpo", "iv_full", "iv_full_l2", "iv_full_l2_blind"]  # last added Nov 30
 NAMES = {"base": "base model", "i_grpo": "(i) plain GRPO", "iv_full": "(iv) full method, λ 0.5",
-         "iv_full_l2": "(iv) full method, λ 2"}
+         "iv_full_l2": "(iv) full method, λ 2", "iv_full_l2_blind": "(iv) full method, λ 2, hint-blind judge"}
 STEP = 200
 SEEDS = [0, 1]
 N_PER_TASK = 64
