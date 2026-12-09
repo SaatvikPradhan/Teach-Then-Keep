@@ -235,3 +235,10 @@ acl/report_preview.pdf
 report/*.zip
 acl/
 report/
+
+# Dec 8 reorg: local-only code backup, the ACL paper (acl2/), stray backups, and local plans
+backup_pre_reorg_*/
+acl2/
+acl2_overleaf.zip
+*.bak
+docs/

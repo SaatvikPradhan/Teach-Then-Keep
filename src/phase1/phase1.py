@@ -21,7 +21,7 @@ Steps:
   judge    hint-blind type judge on every correct sample: type_full (opening + continuation) and, for open,
            type_cont (continuation only, so wording in the opening cannot decide the label)
   report   retention, lift over the model's own rate, accuracy, separation; out/phase1/report.md
-All outputs in out/phase1/. scripts/phase1.sh runs everything."""
+All outputs in out/phase1/. scripts/phase1/run.sh runs everything."""
 import argparse
 import concurrent.futures as cf
 import hashlib

@@ -53,7 +53,7 @@ TYPE_MAX_CHARS = 16000
 # Hint-blind judging (Nov 28, out/stage2/hint_check.md): the λ 2 model learned to repeat its mindset hint's wording, and
 # the judge partly labeled the wording. mask_hint_words() replaces the four hints' own phrases (data/stage2/
 # mindset_texts.json) with "[method]" so the maths stays visible but the self-description doesn't; TYPE_PROMPT_BLIND
-# adds a note to label the method that produces the answer. Used by src/stage2/rejudge_blind.py (eval) and
+# adds a note to label the method that produces the answer. Used by src/mindset/rejudge_blind.py (eval) and
 # train_mindset.py --blind_judge (training), so both judge the same way.
 HINT_PHRASES = [  # longest first, so a full hint phrase is masked as one unit
     r"computing step[- ]by[- ]step using standard formulas", r"using (the )?standard formulas?", r"standard formulas?",

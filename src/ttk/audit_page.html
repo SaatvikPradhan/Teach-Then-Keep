@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Audit</title>
+<script>
+window.MathJax = { tex: { inlineMath: [["$", "$"], ["\\(", "\\)"]], displayMath: [["$$", "$$"], ["\\[", "\\]"]] },
+  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "button", "input", "label"] }, startup: { typeset: false } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-svg-full.js" async></script>
+<style>
+:root { --bg:#f6f5f2; --card:#ffffff; --fg:#1d1d1f; --muted:#6b6b70; --line:#dedcd6; --accent:#c4501a; --accent-soft:#f6e3d8;
+  --ok:#1f7a4d; --pick:#1d3f8f; --pick-soft:#e3eaf8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17171a; --card:#212126; --fg:#ececee; --muted:#a0a0a8; --line:#36363d;
+  --accent:#f08a5d; --accent-soft:#3a2418; --ok:#5cc58f; --pick:#9db6f2; --pick-soft:#1f2a44; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.55 Georgia, "Times New Roman", serif; }
+header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+  padding:10px max(16px, env(safe-area-inset-left)); display:flex; gap:14px; align-items:center; flex-wrap:wrap;
+  font-family: system-ui, sans-serif; font-size:13px; }
+header b { font-size:15px; }
+.bar { flex:1 1 200px; height:6px; background:var(--line); border-radius:3px; overflow:hidden; min-width:120px; }
+.bar i { display:block; height:100%; background:var(--accent); width:0; }
+input[type=text] { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); width:70px; }
+main { max-width: 980px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-left)) 60px; }
+.intro, .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 22px; margin-bottom:16px; }
+.intro h2 { margin:0 0 6px; font-size:18px; }
+.intro p, .intro li { color:var(--muted); margin:4px 0; }
+.tag { font:600 11px/1 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.ask { background:var(--accent-soft); border-left:3px solid var(--accent); padding:8px 12px; border-radius:4px; margin:10px 0; }
+.problem { margin:6px 0 14px; }
+.sols { display:grid; gap:12px; grid-template-columns: 1fr; }
+.sols.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 760px) { .sols.two { grid-template-columns: 1fr; } }
+.sol { border:1px solid var(--line); border-radius:8px; padding:10px 14px; white-space:pre-wrap; overflow-wrap:anywhere;
+  max-height: 60vh; overflow:auto; min-width:0; font-size:14px; }
+.q { margin-top:14px; font-family: system-ui, sans-serif; font-size:14px; }
+.opts { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.opt { border:1px solid var(--line); border-radius:8px; padding:8px 12px; cursor:pointer; background:var(--bg); color:var(--fg); font:inherit; text-align:left; }
+.opt small { display:block; color:var(--muted); font-size:12px; }
+.opt.on { border-color:var(--pick); background:var(--pick-soft); }
+.opt kbd { font:600 11px system-ui; border:1px solid var(--line); border-radius:3px; padding:0 4px; margin-right:6px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+textarea { font:13px system-ui, sans-serif; width:100%; min-height:44px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+nav { display:flex; justify-content:space-between; gap:10px; margin-top:14px; font-family: system-ui, sans-serif; }
+button.nav { font:600 13px system-ui; padding:8px 16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+.grid { display:flex; flex-wrap:wrap; gap:4px; margin-top:10px; }
+.grid a { font:11px system-ui; width:38px; text-align:center; padding:3px 0; border-radius:4px; border:1px solid var(--line); color:var(--muted); cursor:pointer; text-decoration:none; }
+.grid a.done { background:var(--pick-soft); color:var(--pick); border-color:var(--pick); }
+.grid a.cur { outline:2px solid var(--accent); }
+#out { min-height:120px; font-family: ui-monospace, monospace; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <b>Strategy audit</b>
+  <span>Your initials <input type="text" id="who" maxlength="4" placeholder="SP"></span>
+  <div class="bar"><i id="prog"></i></div>
+  <span id="count"></span>
+</header>
+<main>
+  <section class="intro">
+    <h2>How to label (about 2–2.5 hours; progress saves in this browser)</h2>
+    <ul>
+      <li><b>Part H (60 items).</b> A model was asked to solve the problem with a given strategy. Decide whether the step that
+        actually <em>produces the answer</em> uses that strategy. <b>Names only</b> = it says it uses the strategy, or adds a
+        section in that style, but the answer really comes from something else (e.g. it restates the hint, solves directly,
+        then "lists cases" that change nothing).</li>
+      <li><b>Part P (40 items).</b> Two correct solutions to the same problem, no hint. Do they use the <em>same key
+        strategy</em> or <em>different</em> ones? Ignore wording, notation, order and length.</li>
+      <li>The model names and the judge's labels are hidden. Keys 1–3 pick an option, ←/→ move. When done, press
+        <b>Export</b> at the bottom and send the CSV back.</li>
+    </ul>
+  </section>
+  <section class="card" id="card"></section>
+  <section class="card">
+    <div class="tag">Jump to item</div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <section class="card">
+    <div class="row"><button class="nav primary" id="export">Export CSV</button><button class="nav" id="copy">Copy</button>
+      <span id="msg" class="tag"></span></div>
+    <textarea id="out" readonly></textarea>
+  </section>
+</main>
+<script id="data" type="application/json">/*__DATA__*/[]</script>
+<script>
+const ITEMS = JSON.parse(document.getElementById("data").textContent);
+const KEY = "strategy-audit-v1";
+let S = { who: "", cur: 0, labels: {} };
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s) S = { ...S, ...s }; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const OPTS = {
+  H: [["uses", "Uses it", "the answer comes from this strategy"], ["names", "Names only", "says it / ritual section, answer comes from elsewhere"], ["no", "No", "a different strategy, no claim"]],
+  P: [["same", "Same strategy", ""], ["different", "Different strategies", ""]],
+};
+function render() {
+  const it = ITEMS[S.cur], L = S.labels[it.item] || {};
+  const opts = OPTS[it.part].map((o, k) => `<button class="opt ${L.choice === o[0] ? "on" : ""}" data-c="${o[0]}"><kbd>${k + 1}</kbd>${o[1]}${o[2] ? `<small>${o[2]}</small>` : ""}</button>`).join("");
+  const sols = it.part === "P"
+    ? `<div class="sols two"><div><div class="tag">Solution A</div><div class="sol">${esc(it.response)}</div></div><div><div class="tag">Solution B</div><div class="sol">${esc(it.response2)}</div></div></div>`
+    : `<div class="sols"><div class="sol">${esc(it.response)}</div></div>`;
+  $("card").innerHTML = `
+    <div class="tag">${it.item} · Part ${it.part} · ${S.cur + 1} of ${ITEMS.length}</div>
+    <div class="problem"><b>Problem.</b> ${esc(it.problem)}</div>
+    ${it.part === "H" ? `<div class="ask">The solver was told: <em>“${esc(it.asked)}”</em><br>Strategy to check: <b>${esc(it.strategy)}</b></div>` : ""}
+    ${sols}
+    <div class="q"><b>${it.part === "H" ? "Does the step that produces the answer use this strategy?" : "Same key strategy, or different?"}</b>
+      <div class="opts">${opts}</div>
+      <div class="row"><span>Confidence</span>
+        <button class="opt ${L.conf === "sure" ? "on" : ""}" data-f="sure">Sure</button>
+        <button class="opt ${L.conf === "unsure" ? "on" : ""}" data-f="unsure">Unsure</button></div>
+      <textarea id="note" placeholder="Optional note (e.g. which strategy it really uses)">${esc(L.note || "")}</textarea>
+    </div>
+    <nav><button class="nav" id="prev">← Previous</button><button class="nav primary" id="next">Next →</button></nav>`;
+  $("card").querySelectorAll("[data-c]").forEach((b) => b.onclick = () => set({ choice: b.dataset.c }));
+  $("card").querySelectorAll("[data-f]").forEach((b) => b.onclick = () => set({ conf: b.dataset.f }));
+  $("note").oninput = (e) => { upd({ note: e.target.value }); };
+  $("prev").onclick = () => go(S.cur - 1);
+  $("next").onclick = () => go(S.cur + 1);
+  grid();
+  if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([$("card")]).catch(() => {});
+}
+function upd(p) { const id = ITEMS[S.cur].item; S.labels[id] = { ...(S.labels[id] || {}), ...p, at: new Date().toISOString() }; save(); }
+function set(p) { upd(p); render(); }
+function go(i) { if (i < 0 || i >= ITEMS.length) return; S.cur = i; save(); render(); window.scrollTo(0, 0); }
+function grid() {
+  const n = ITEMS.filter((it) => S.labels[it.item]?.choice).length;
+  $("count").textContent = `${n} / ${ITEMS.length} labeled`;
+  $("prog").style.width = (100 * n / ITEMS.length) + "%";
+  $("grid").innerHTML = ITEMS.map((it, k) => `<a class="${S.labels[it.item]?.choice ? "done" : ""} ${k === S.cur ? "cur" : ""}" data-k="${k}">${it.item}</a>`).join("");
+  $("grid").querySelectorAll("a").forEach((a) => a.onclick = () => go(+a.dataset.k));
+}
+function csv() {
+  const cell = (v) => { v = String(v ?? ""); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const rows = [["item", "part", "choice", "confidence", "note", "labeler", "labeled_at"]];
+  ITEMS.forEach((it) => { const L = S.labels[it.item] || {}; rows.push([it.item, it.part, L.choice || "", L.conf || "", L.note || "", S.who, L.at || ""]); });
+  return rows.map((r) => r.map(cell).join(",")).join("\n") + "\n";
+}
+$("who").value = S.who;
+$("who").oninput = (e) => { S.who = e.target.value.trim().toUpperCase(); save(); };
+$("export").onclick = () => {
+  const text = csv(); $("out").value = text;
+  const name = `labels_${S.who || "XX"}.csv`;
+  try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click(); } catch (e) {}
+  $("msg").textContent = `Saved as ${name} (also shown below). Send it back on Slack.`;
+};
+$("copy").onclick = () => { $("out").value = csv(); navigator.clipboard?.writeText($("out").value).then(() => $("msg").textContent = "Copied", () => { $("out").select(); }); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  const it = ITEMS[S.cur], o = OPTS[it.part];
+  if (/^[1-3]$/.test(e.key) && o[+e.key - 1]) set({ choice: o[+e.key - 1][0] });
+  if (e.key === "ArrowRight") go(S.cur + 1);
+  if (e.key === "ArrowLeft") go(S.cur - 1);
+});
+window.addEventListener("load", () => render());
+render();
+</script>
+</body>
+</html>
