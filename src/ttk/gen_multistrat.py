@@ -30,7 +30,12 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--n", type=int, default=2)
     ap.add_argument("--threads", type=int, default=128)
+    ap.add_argument("--types-file", default=None, help="Option C (Dec 12): data/optc/applicable.jsonl, per-problem types")
+    ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    global OUT
+    if a.out:
+        OUT = Path(a.out)
     urls = os.environ.get("URLS", "http://localhost:8420/v1").split(",")
     types = {t["id"]: t for t in json.load(open(ROOT / "data" / "types" / "types.json"))["types"]}
     probs = [json.loads(l) for l in open(ROOT / "data" / "stage1" / "math_train.jsonl")][: a.limit or None]
@@ -40,7 +45,20 @@ def main():
         for l in open(OUT):
             r = json.loads(l)
             done.add((r["problem_id"], r["strategy"]))
-    jobs = [(p, s) for p in probs for s in STRATS if (p["problem_id"], s) not in done]
+    if a.types_file:  # Option C: each problem's own fitting types; the old 4-strategy generations are reused
+        fit = {r["problem_id"]: r["types"] for r in map(json.loads, open(a.types_file)) if r["split"] == "train"}
+        old = ROOT / "out" / "idea1" / "multistrat.jsonl"
+        if not done and old.exists() and OUT != old:
+            with open(OUT, "a") as f:
+                for l in open(old):
+                    r = json.loads(l)
+                    if r["strategy"] in fit.get(r["problem_id"], []):
+                        f.write(l if l.endswith("\n") else l + "\n")
+                        done.add((r["problem_id"], r["strategy"]))
+            print(f"reused {len(done)} (problem, strategy) pairs from {old}", flush=True)
+        jobs = [(p, s) for p in probs for s in fit.get(p["problem_id"], []) if (p["problem_id"], s) not in done]
+    else:
+        jobs = [(p, s) for p in probs for s in STRATS if (p["problem_id"], s) not in done]
     print(f"{len(jobs)} (problem, strategy) jobs to do, {len(done)} already done", flush=True)
     lock, sess = threading.Lock(), requests.Session()
     sess.mount("http://", requests.adapters.HTTPAdapter(pool_maxsize=a.threads))

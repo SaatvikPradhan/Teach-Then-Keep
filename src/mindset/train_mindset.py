@@ -34,8 +34,8 @@ from oat.interface import get_program, lp
 from oat.types import TrajectoryData
 
 import train_zero_math as tz
-from judge import (TYPE_MAX_CHARS, TYPE_PROMPT, TYPE_PROMPT_BLIND, has_hint_words, mask_hint_words, parse_type,
-                   type_list)
+from judge import (TYPE_MAX_CHARS, TYPE_PROMPT, TYPE_PROMPT_BLIND, has_hint_words, has_hint_words_all, mask_hint_words,
+                   mask_hint_words_all, parse_type, type_list)
 
 TYPES_PATH = "/data/szp6118/Multitudes/data/types/types.json"
 TEXT_INSERT = "<|im_end|>\n<|im_start|>assistant\n"
@@ -56,6 +56,12 @@ class MindsetArgs(tz.ZeroMathArgs):
     # Dec 4 (Idea 1 run D): share of problems per step trained with NO hint (all G rollouts get the plain prompt and the
     # plain correctness reward, no judging), so the model keeps practising the no-hint setting that MATH-500 tests
     nohint_frac: float = 0.0
+    # Dec 12 (Option C): per-problem hints from all 21 types. Path to data/optc/applicable.jsonl (the 27B's fitting
+    # types per problem). Needs --num_mindsets 4 --mindset_form text: each problem's 4 prompt slots get min(K, 4) of its
+    # K types (random each step; K = 2 -> each twice, K = 3 -> one twice), hint = the type's instruction. Problems with
+    # K < 2 get the plain prompt and plain reward. Novelty counts slots of the same type as one mindset; the judge
+    # masks all 21 instructions' phrases.
+    problem_types: str = ""
 
 
 class MindsetActor(tz.ZeroMathActor):
@@ -64,7 +70,19 @@ class MindsetActor(tz.ZeroMathActor):
         a = self.args
         self.M = max(1, a.num_mindsets)
         assert a.num_samples % self.M == 0, "num_samples must be a multiple of num_mindsets"
-        if a.num_mindsets and a.mindset_form == "text":
+        self.ptypes = None
+        if a.problem_types:
+            assert a.num_mindsets == 4 and a.mindset_form == "text", "--problem_types needs 4 text mindsets"
+            all_types = json.load(open(a.types_path))["types"]
+            self.texts = [t["instruction"] for t in all_types]
+            idx = {t["id"]: k for k, t in enumerate(all_types)}
+            self.ptypes = {}
+            for l in open(a.problem_types):
+                r = json.loads(l)
+                if r["split"] in ("train", "rl"):
+                    self.ptypes[r["problem"].strip()] = [idx[t] for t in r["types"] if t in idx]
+            logging.info(f"Option C: fitting types for {len(self.ptypes)} problems")
+        elif a.num_mindsets and a.mindset_form == "text":
             self.texts = json.load(open(a.mindset_texts))
             assert len(self.texts) >= a.num_mindsets
         if a.novelty_lambda > 0:
@@ -88,8 +106,9 @@ class MindsetActor(tz.ZeroMathActor):
 
     def judge_type(self, problem, response):
         if self.args.blind_judge:
+            mask = mask_hint_words_all if self.ptypes is not None else mask_hint_words
             msg = TYPE_PROMPT_BLIND.format(types=self.type_block, problem=problem,
-                                           solution=mask_hint_words(response)[-TYPE_MAX_CHARS:])
+                                           solution=mask(response)[-TYPE_MAX_CHARS:])
         else:
             msg = TYPE_PROMPT.format(types=self.type_block, problem=problem, solution=response[-TYPE_MAX_CHARS:])
         for attempt in range(3):
@@ -127,7 +146,21 @@ class MindsetActor(tz.ZeroMathActor):
         # no-hint problems this step (--nohint_frac): plain prompt for all G rollouts, marked mindset -1
         rng = np.random.default_rng([self.args.seed, self.actor_id, self.n_steps])
         nohint = [bool(self.args.num_mindsets) and rng.random() < self.args.nohint_frac for _ in formatted_prompts]
-        expanded = [f if nohint[i] else self.with_mindset(f, m) for i, f in enumerate(formatted_prompts)
+        slots = [list(range(M))] * len(prompts)  # mindset (hint) index of each of the M prompt slots
+        if self.ptypes is not None:  # Option C: each problem's own types
+            slots = []
+            for i, f in enumerate(formatted_prompts):
+                K = self.ptypes.get(_problem_text(f), [])
+                if nohint[i] or len(K) < 2:
+                    nohint[i] = True
+                    slots.append(None)
+                    continue
+                pick = [int(x) for x in rng.choice(K, size=min(M, len(K)), replace=False)]
+                extra = [int(x) for x in rng.choice(pick, size=M % len(pick), replace=False)] if M % len(pick) else []
+                slots.append(pick * (M // len(pick)) + extra)
+            info["actor/hinted_types_per_problem"] = float(np.mean([len(set(s)) for s in slots if s] or [0]))
+            info["actor/unmatched_problems"] = int(sum(_problem_text(f) not in self.ptypes for f in formatted_prompts))
+        expanded = [f if nohint[i] else self.with_mindset(f, slots[i][m]) for i, f in enumerate(formatted_prompts)
                     for m in range(M)]
         st = time.time()
         outputs = self.generate(expanded, sp)
@@ -144,7 +177,7 @@ class MindsetActor(tz.ZeroMathActor):
                     ptok[i].append(o.prompt_token_ids)
                     rids[i].append(c.token_ids)
                     rlogp[i].append([item[c.token_ids[t]].logprob for t, item in enumerate(c.logprobs)])
-                    mind[i].append(-1 if nohint[i] else m)
+                    mind[i].append(-1 if nohint[i] else slots[i][m])
                     no_eos[i].append(c.finish_reason == "length")
                     lens.append(len(c.token_ids))
 
@@ -158,7 +191,7 @@ class MindsetActor(tz.ZeroMathActor):
         info["actor/formatted"] = np.mean([x["formatted"] for x in oracle_infos])
         info["actor/response_tok_len"] = np.mean(lens)
         info["actor/no_eos_count"] = int(np.array(no_eos).sum())
-        for m in range(M):
+        for m in (range(M) if self.ptypes is None else []):
             info[f"actor/accuracy_mindset{m}"] = float(np.mean([correct[i][j] for i in range(len(prompts))
                                                                  for j in range(G) if mind[i][j] == m]))
         if any(nohint):
@@ -166,9 +199,10 @@ class MindsetActor(tz.ZeroMathActor):
             info["actor/accuracy_nohint"] = float(np.mean([correct[i][j] for i in range(len(prompts)) if nohint[i]
                                                            for j in range(G)]))
         # share of rollouts repeating a hint's wording (the λ 2 run's shortcut), overall and per mindset
-        echo = [[has_hint_words(t) for t in row] for row in cand]
+        echo_fn = has_hint_words_all if self.ptypes is not None else has_hint_words
+        echo = [[echo_fn(t) for t in row] for row in cand]
         info["actor/hint_echo"] = float(np.mean(echo))
-        for m in range(M):
+        for m in (range(M) if self.ptypes is None else []):
             info[f"actor/hint_echo_mindset{m}"] = float(np.mean([echo[i][j] for i in range(len(prompts))
                                                                  for j in range(G) if mind[i][j] == m]))
 
@@ -227,6 +261,52 @@ class MindsetLearner(tz.ZeroMathLearner):
         # train_zero_math.py reads a module-level `args` here, which only exists when that file is the main script
         example[self.args.input_key] = tz.TEMPLATE_FACTORY[self.args.prompt_template](example[self.args.input_key])
         return example
+
+    def _broadcast_to_vllm(self):
+        """Dec 12, LoRA (--lora_rank > 0) for 14B+: Oat sends every named parameter of the PEFT model to vLLM, whose
+        names (base_model.model...base_layer.weight, lora_A/lora_B) vLLM doesn't know. Instead send, for each LoRA
+        layer, the merged weight W + scaling * B @ A under the base name; frozen weights (embeddings, norms, lm_head)
+        never change, so vLLM keeps its own copy. Full fine-tuning uses Oat's own broadcast."""
+        if not self.args.lora_rank:
+            return super()._broadcast_to_vllm()
+        import deepspeed
+        import torch
+        import torch.distributed as dist
+        dist.barrier()
+        reset = []
+        if self.args.enable_prefix_caching and self.strategy.is_group_rank_0():
+            reset = [actor.futures.reset_prefix_cache() for actor in self.actors]
+        model = self.model.model.module
+        layers = [(n, m) for n, m in model.named_modules() if hasattr(m, "lora_A") and "default" in m.lora_A]
+        torch.cuda.empty_cache()
+        for k, (n, m) in enumerate(layers, 1):
+            name = n.replace("base_model.model.", "", 1) + ".weight"
+            ps = [m.base_layer.weight, m.lora_A["default"].weight, m.lora_B["default"].weight]
+            with deepspeed.zero.GatheredParameters(ps, enabled=self.strategy.args.zero_stage == 3):
+                if self.strategy.is_group_rank_0():
+                    W, A, B = ps
+                    merged = (W.float() + m.scaling["default"] * (B.float() @ A.float())).to(W.dtype).contiguous()
+                    futs = [actor.futures.update_weight(name, dtype=_type_code(merged.dtype), shape=merged.shape,
+                                                        empty_cache=k == len(layers)) for actor in self.actors]
+                    dist.broadcast(merged, 0, group=self._model_update_group)
+                    _ = [f.result() for f in futs]
+                    del merged
+        _ = [f.result() for f in reset]
+        torch.cuda.empty_cache()
+        dist.barrier()
+        logging.info(f"LoRA-merged weights ({len(layers)} layers) @version={self.pi_beta_version} broadcasted")
+
+
+def _problem_text(formatted):
+    """The problem inside the qwen_math template (Oat passes the templated text as the prompt)."""
+    head = "<|im_start|>user\n"
+    x = formatted.split(head, 1)[-1]
+    return x[: -len(TEXT_INSERT)].strip() if x.endswith(TEXT_INSERT) else x.strip()
+
+
+def _type_code(dtype):
+    from oat.learners import base as oat_base
+    return oat_base.torch_type_codec(dtype)
 
 
 if __name__ == "__main__":

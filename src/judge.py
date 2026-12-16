@@ -83,6 +83,31 @@ def has_hint_words(text):
     return HINT_MASK.search(text) is not None
 
 
+# Option C (Dec 12): hints come from all 21 types ("Solve this by <phrase>." in data/types/types.json). Mask each
+# instruction's own phrase (verbatim echoes) on top of the 4 original hints' phrases; single math words are kept, since
+# a real recurrence or congruence must stay visible to the judge.
+def _instruction_phrases():
+    import json as _json
+    from pathlib import Path as _P
+    types = _json.load(open(_P(__file__).resolve().parents[1] / "data/types/types.json"))["types"]
+    out = []
+    for t in types:
+        ph = t["instruction"].removeprefix("Solve this by ").rstrip(".")
+        out.append(re.escape(ph).replace(r"\ ", r"\s+"))
+    return sorted(out, key=len, reverse=True)
+
+
+HINT_MASK_ALL = re.compile("|".join(f"(?:{p})" for p in _instruction_phrases() + HINT_PHRASES), re.IGNORECASE)
+
+
+def mask_hint_words_all(text):
+    return HINT_MASK_ALL.sub("[method]", text)
+
+
+def has_hint_words_all(text):
+    return HINT_MASK_ALL.search(text) is not None
+
+
 def type_list(types):
     return "\n".join(f"- {t['id']}: {t['name']}. {t['definition']} Signs: {t['signs']}" for t in types)
 

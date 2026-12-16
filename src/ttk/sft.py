@@ -33,6 +33,10 @@ def main():
     ap.add_argument("--max-resp", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--limit", type=int, default=None, help="first N examples only (smoke test)")
+    ap.add_argument("--lora-rank", type=int, default=0, help="Dec 12, larger models: LoRA rank (0 = full fine-tune). "
+                    "bf16 frozen base, fp32 adapters on every linear layer; merged into the base when saved")
+    ap.add_argument("--lora-alpha", type=int, default=0, help="default 2 x rank")
+    ap.add_argument("--tag", default="idea1-sft", help="process name: Saatvik-<tag>-r<rank>")
     args = ap.parse_args()
 
     import setproctitle
@@ -44,15 +48,29 @@ def main():
     if world > 1:
         dist.init_process_group("nccl")
         torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
-    setproctitle.setproctitle(f"Saatvik-idea1-sft-r{rank}")
+    setproctitle.setproctitle(f"Saatvik-{args.tag}-r{rank}")
     dev = "cuda"
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
     say = (lambda *x, **k: print(*x, **k, flush=True)) if rank == 0 else (lambda *x, **k: None)
 
     tok = AutoTokenizer.from_pretrained(args.base)
-    model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.float32).to(dev)
-    model.gradient_checkpointing_enable()
+    if args.lora_rank:
+        from peft import LoraConfig, get_peft_model
+        model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.bfloat16).to(dev)
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.enable_input_require_grads()
+        model = get_peft_model(model, LoraConfig(
+            r=args.lora_rank, lora_alpha=args.lora_alpha or 2 * args.lora_rank, lora_dropout=0.0, bias="none",
+            target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+        for q in model.parameters():
+            if q.requires_grad:
+                q.data = q.data.float()
+        n_tr = sum(q.numel() for q in model.parameters() if q.requires_grad)
+        print(f"LoRA rank {args.lora_rank}: {n_tr / 1e6:.0f}M trainable parameters", flush=True) if rank == 0 else None
+    else:
+        model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.float32).to(dev)
+        model.gradient_checkpointing_enable()
     model.config.use_cache = False
 
     examples, dropped = [], 0
@@ -123,6 +141,9 @@ def main():
                     f"{(time.time() - t0) / 60:.0f} min")
 
     if rank == 0:
+        if args.lora_rank:
+            model.save_pretrained(args.out + "_adapter")
+            model = model.merge_and_unload()
         model.config.use_cache = True
         model.to(torch.bfloat16).save_pretrained(args.out)
         # Dec 3: transformers 5 (this env) writes config/tokenizer files that the oat env's transformers 4.51 and

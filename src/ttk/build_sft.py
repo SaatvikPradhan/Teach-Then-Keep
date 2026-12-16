@@ -38,9 +38,19 @@ def main():
     ap.add_argument("--per-pair", type=int, default=1, help="kept solutions per (problem, strategy)")
     ap.add_argument("--no-hint", type=int, default=1, help="no-hint examples per problem")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--optc", action="store_true", help="Option C (Dec 12): per-problem types from out/optc, hint = the "
+                    "type's instruction from data/types/types.json; writes data/optc/sft.jsonl")
     a = ap.parse_args()
+    global GEN, JUDGED, OUT, STATS, STRATS
     rng = random.Random(a.seed)
-    texts = json.loads(TEXTS.read_text())
+    if a.optc:
+        types = json.load(open(ROOT / "data/types/types.json"))["types"]
+        STRATS = [t["id"] for t in types]
+        texts = [t["instruction"] for t in types]
+        GEN, JUDGED = ROOT / "out/optc/multistrat.jsonl", ROOT / "out/optc/judged.jsonl"
+        OUT, STATS = ROOT / "data/optc/sft.jsonl", ROOT / "data/optc/sft_stats.md"
+    else:
+        texts = json.loads(TEXTS.read_text())
     assert len(texts) == len(STRATS)
     problem = {}
     for l in open(GEN):
@@ -74,7 +84,7 @@ def main():
     L = ["# Idea 1 SFT set", "", f"{len(ex)} examples from {len(by_pid)} problems "
          f"({sum(hinted.values())} with a hint, {sum(unhinted.values())} without).", "",
          "| strategy | with hint | without hint (strategy the solution uses) |", "|---|---|---|"]
-    L += [f"| {s} | {hinted[s]} | {unhinted[s]} |" for s in STRATS]
+    L += [f"| {s} | {hinted[s]} | {unhinted[s]} |" for s in STRATS if hinted[s] or unhinted[s]]
     L += ["", "Problems by number of confirmed strategies: " + ", ".join(f"{k}: {hist[k]}" for k in sorted(hist))]
     STATS.write_text("\n".join(L) + "\n")
     print(STATS.read_text())

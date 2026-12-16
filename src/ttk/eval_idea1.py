@@ -39,7 +39,7 @@ from ckpt_eval import BASE, boot_ci, checkpoint  # noqa: E402
 from code_strategy import HINT_CLASS  # noqa: E402
 from code_strategy import per_problem as code_per_problem  # noqa: E402
 
-EV = ROOT / "out/idea1/eval"
+EV = Path(os.environ.get("EVAL_DIR", ROOT / "out/idea1/eval"))
 REPORT = Path(os.environ.get("EVAL_REPORT", ROOT / "out/idea1/eval.md"))
 S2 = ROOT / "out/stage2"
 STRATS = ["direct_computation", "brute_force", "coordinate_geometry", "casework_enumeration"]  # = hint order
@@ -57,7 +57,17 @@ REUSE = {("base", "text", "plain"): S2 / "ckpt_eval/base_s000_plain.jsonl",
 log = logging.getLogger("eval_idea1")
 
 
+# Dec 12: larger models (scale-up); out/scale/<name> holds their fine-tuned / RL checkpoints
+EXTRA = {"base14": "/data/szp6118/hf_cache/hub/models--Qwen--Qwen2.5-14B/snapshots/97e1e76335b7017d8f67c08a19d103c0504298c9",
+         "base32": "/data/szp6118/hf_cache/hub/models--Qwen--Qwen2.5-32B/snapshots"}
+
+
 def model_path(name):
+    if name in EXTRA:
+        p = EXTRA[name]
+        return p if os.path.exists(os.path.join(p, "config.json")) else (glob.glob(p + "/*/")[0] if glob.glob(p + "/*/") else None)
+    if (ROOT / "out/scale" / name / "config.json").exists():
+        return str(ROOT / "out/scale" / name)
     if name == "base":
         return BASE
     if name == "grpo":
@@ -67,7 +77,16 @@ def model_path(name):
         return str(p) if (p / "config.json").exists() else None
     run, _, step = name.partition("@")
     step = int(step or 200)
-    for d in glob.glob(str(ROOT / f"out/idea1/rl_{run}" / "debug_*" / "saved_models" / f"step_{step:05d}")):
+    rl_dir = Path(os.environ.get("EVAL_RL_DIR", ROOT / "out/idea1"))  # Dec 12: out/scale/<size> for larger models
+    for d in glob.glob(str(rl_dir / f"rl_{run}" / "debug_*" / "saved_models" / f"step_{step:05d}")):
+        if os.path.exists(os.path.join(d, "adapter_config.json")):  # LoRA checkpoint: merge once for vLLM
+            m = d + "_merged"
+            if not os.path.exists(os.path.join(m, "config.json")):
+                subprocess.run(["/data/szp6118/conda-envs/cbd/bin/python", str(ROOT / "src/scale/merge_lora.py"), d,
+                                "--base", os.environ.get("EVAL_LORA_BASE", "")] if os.environ.get("EVAL_LORA_BASE")
+                               else ["/data/szp6118/conda-envs/cbd/bin/python", str(ROOT / "src/scale/merge_lora.py"), d],
+                               check=True)
+            return m
         if any(f.endswith(".safetensors") for f in os.listdir(d)):
             return d
     return None
@@ -159,7 +178,7 @@ def run(a):
     EV.mkdir(parents=True, exist_ok=True)
     models = a.models.split(",")
     labeler = cf.ThreadPoolExecutor(2)  # judging / code runs overlap with the next generation
-    jobs = [(m, kind, mode) for m in models for kind in os.environ.get("EVAL_KINDS", "text,code").split(",") for mode in ("hints", "plain")]
+    jobs = [(m, kind, mode) for m in models for kind in os.environ.get("EVAL_KINDS", "text,code").split(",") for mode in os.environ.get("EVAL_MODES", "hints,plain").split(",")]
     futs, lock = [], threading.Lock()
 
     def worker(gpu):  # one generation at a time per GPU in --gpu (comma-separated), text first

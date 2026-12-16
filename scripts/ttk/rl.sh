@@ -11,12 +11,17 @@
 # SMOKE=1: 2 steps only, saves to out/idea1/rl_smoke_<RUN> (checks memory/judge on 1 GPU; ~20-30 min incl. loading).
 #   tmux new -d -s saatvik-idea1-A "env RUN=A GPUS=3,4 /data/szp6118/Multitudes/scripts/ttk/rl.sh"
 #   tmux new -d -s saatvik-idea1-B "env RUN=B GPUS=3 JUDGE_GPU=4 /data/szp6118/Multitudes/scripts/ttk/rl.sh"
+# Dec 12, scale-up + Option C: SFT=<model dir> OUT=<dir> override the defaults; LORA=<rank> trains LoRA adapters
+# (alpha 2 x rank; weights merged for vLLM by train_mindset.py); RATIO (vLLM memory share, default 0.35), ZERO (ZeRO
+# stage, default 2), LR (default 1e-6). RUN=AC / BC: plain GRPO / the method with Option C per-problem hints
+# (data/optc/applicable.jsonl). 14B: LORA=64 ZERO=3 RATIO=0.55 LR=1e-5 (scripts/scale/rl14.sh).
 # Log out/idea1/rl_<RUN>.log; checkpoints every 50 steps in out/idea1/rl_<RUN>/debug_*/saved_models/step_*.
 RUN=${RUN:?set RUN=A, B, C or D}
 GPUS=${GPUS:?set GPUS, e.g. GPUS=3,4}
-SFT=/data/szp6118/Multitudes/out/idea1/sft
+SFT=${SFT:-/data/szp6118/Multitudes/out/idea1/sft}
 TEXTS=/data/szp6118/Multitudes/data/stage2/mindset_texts.json
-OUT=/data/szp6118/Multitudes/out/idea1
+OUT=${OUT:-/data/szp6118/Multitudes/out/idea1}
+PTYPES=/data/szp6118/Multitudes/data/optc/applicable.jsonl
 JUDGE_PORT=${JUDGE_PORT:-8424}  # another port reuses a judge already up there (e.g. 8423, the eval judge)
 JUDGE=http://localhost:$JUDGE_PORT/v1
 [ -f $SFT/config.json ] || { echo "no SFT model at $SFT"; exit 1; }
@@ -25,14 +30,16 @@ declare -A FLAGS=(
   [B]="--num_mindsets 4 --mindset_form text --mindset_texts $TEXTS --novelty_lambda 2 --blind_judge"
   [C]="--num_mindsets 4 --mindset_form text --mindset_texts $TEXTS --novelty_lambda 0"
   [D]="--num_mindsets 4 --mindset_form text --mindset_texts $TEXTS --novelty_lambda 1 --blind_judge --nohint_frac 0.25"
-  [N]="--num_mindsets 0 --novelty_lambda 2 --blind_judge"   # Dec 7: DARLING/Poly-EPO-style: novelty vs the other rollouts, no hints
+  [N]="--num_mindsets 0 --novelty_lambda 2 --blind_judge"
+  [AC]="--num_mindsets 0 --novelty_lambda 0"   # Dec 12: Option C baseline (plain GRPO from the Option C SFT model)
+  [BC]="--num_mindsets 4 --mindset_form text --novelty_lambda 2 --blind_judge --problem_types $PTYPES"  # Option C method   # Dec 7: DARLING/Poly-EPO-style: novelty vs the other rollouts, no hints
 )
 [ -n "${FLAGS[$RUN]}" ] || { echo "unknown RUN $RUN"; exit 1; }
 NAME=rl_$RUN${TAG:-}; MAXTRAIN=153500; SAVE=50; EVAL=50
 if [ "${SMOKE:-0}" = 1 ]; then NAME=rl_smoke_$RUN; MAXTRAIN=1536; SAVE=1; EVAL=1000; fi
 L=$OUT/$NAME.log
 STARTED=0
-if [[ "$RUN" == [BDN] ]] && ! curl -s -m 5 $JUDGE/models > /dev/null; then
+if [[ "$RUN" =~ ^(B|D|N|BC)$ ]] && ! curl -s -m 5 $JUDGE/models > /dev/null; then
   JUDGE_GPU=${JUDGE_GPU:?run $RUN needs JUDGE_GPU}
   tmux new -d -s saatvik-idea1-judge "GPU=$JUDGE_GPU PORT=$JUDGE_PORT /data/szp6118/Multitudes/scripts/measure/judge_server.sh 2>&1 | tee -a $OUT/rl_judge.log"
   STARTED=1
@@ -52,10 +59,10 @@ BUF=$((PER * 16))
 echo "$NAME start on GPUs $GPUS $(date)" | tee -a $L
 SAATVIK_TAG=oat-idea1-$NAME python /data/szp6118/Multitudes/src/mindset/run_oat.py \
     --script /data/szp6118/Multitudes/src/mindset/train_mindset.py \
-    --critic_type drgrpo --gpus $NG --enable_prefix_caching --collocate --vllm_sleep --vllm_gpu_ratio 0.35 \
-    --gradient-checkpointing --flash-attn --bf16 --rnd-seed --learning_rate 0.000001 --lr_scheduler constant \
+    --critic_type drgrpo --gpus $NG --enable_prefix_caching --collocate --vllm_sleep --vllm_gpu_ratio ${RATIO:-0.35} \
+    --gradient-checkpointing --flash-attn --bf16 --rnd-seed --learning_rate ${LR:-0.000001} --lr_scheduler constant \
     --num_ppo_epochs 1 --beta 0 --oracle_type reward --oracle math \
-    --pretrain $SFT --prompt_template qwen_math --zero-stage 2 --ref_offload \
+    --pretrain $SFT --prompt_template qwen_math --zero-stage ${ZERO:-2} ${LORA:+--lora_rank $LORA --lora_alpha $((2 * ${LORA:-0}))} --ref_offload \
     --prompt_data ./datasets/train/math_lvl3to5_8k --train_split train --input_key problem --output_key answer \
     --max-train $MAXTRAIN --num_prompt_epoch 2 --prompt_max_length 1024 --num_samples 16 --temperature 1 --top_p 1 \
     --generate_max_length 3000 --save_steps $SAVE --train_batch_size 96 --train_batch_size_per_device 1 \

@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from judge import TYPE_MAX_CHARS, TYPE_PROMPT_BLIND, mask_hint_words, parse_type, type_list  # noqa: E402
 
-IN, OUT, REPORT = ROOT / "out/idea1/multistrat.jsonl", ROOT / "out/idea1/judged.jsonl", ROOT / "out/idea1/filter.md"
-URL = os.environ.get("JUDGE_URL", "http://localhost:8422/v1")
+D = Path(os.environ.get("FILTER_DIR", ROOT / "out/idea1"))  # Option C (Dec 12): FILTER_DIR=out/optc
+IN, OUT, REPORT = D / "multistrat.jsonl", D / "judged.jsonl", D / "filter.md"
+URLS = os.environ.get("JUDGE_URL", "http://localhost:8422/v1").split(",")  # comma-separated: round-robin
 
 
 def grade(args):
@@ -56,6 +57,7 @@ def main():
 
     def judge(c):
         r, j, t = c
+        URL = URLS[hash((r["problem_id"], r["strategy"], j)) % len(URLS)]
         msg = TYPE_PROMPT_BLIND.format(types=block, problem=r["problem"], solution=mask_hint_words(t)[-TYPE_MAX_CHARS:])
         for _ in range(3):
             try:
