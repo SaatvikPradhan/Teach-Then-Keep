@@ -34,7 +34,7 @@ from judge import TYPE_MAX_CHARS, TYPE_PROMPT_BLIND, mask_hint_words, parse_type
 
 EV = ROOT / "out/idea1/eval"
 OUT = ROOT / "out/idea1/gpt_judge"
-PRICES = {"gpt-6-luna": (0.10, 0.01, 0.50)}  # $ per 1M tokens: input, cached input, output (OpenAI, Dec 12 2026)
+PRICES = {"gpt-6-luna": (0.10, 0.01, 0.50), "gpt-6.2-sol": (2.0, 0.10, 10.0)}  # $ per 1M tokens: input, cached input, output (OpenAI, Dec 12 2026)
 TYPES = json.load(open(ROOT / "data/types/types.json"))["types"]
 IDS = {t["id"] for t in TYPES}
 NAME = {t["id"]: t["name"] for t in TYPES}
@@ -50,7 +50,8 @@ def mask_names(text):
     return NAMES.sub("[method]", text)
 
 
-RUNS = {"grpo": "Plain GRPO", "B": "Ours (B)", "A": "Fine-tune, then GRPO (A)", "C": "Hints only (C)", "sft": "Fine-tune only"}
+RUNS = {"grpo": "Plain GRPO", "B": "Ours (B)", "A": "Fine-tune, then GRPO (A)", "C": "Hints only (C)", "sft": "Fine-tune only",
+        "base": "Base", "A2": "Fine-tune, then GRPO, seed 2", "C2": "Hints only, seed 2", "UL": "Unlikeliness", "OB": "Outcome-based"}
 
 
 def client():
@@ -146,6 +147,13 @@ def label(a):
     seen = {(r["model"], r["i"], r["j"]) for r in read(d / "labels.jsonl")}
     jobs = [x for x in all_jobs(a.models.split(",")) if x[:3] not in seen]
     print(f"{len(seen)} labels already there, {len(jobs)} to go" + (f", doing {a.limit}" if a.limit else ""))
+    if a.only:  # e.g. out/audit2/key.jsonl: label exactly the human-audit answers (pid, i1, i2 per pair)
+        want = set()
+        for l in open(a.only):
+            k = json.loads(l)
+            want |= {(k["method"], k["pid"], k["i1"]), (k["method"], k["pid"], k["i2"])}
+        pid = {m: [r["pid"] for r in rows(m)] for m in a.models.split(",")}
+        jobs = [x for x in jobs if (x[0], pid[x[0]][x[1]], x[2]) in want]
     jobs = jobs[:a.limit] if a.limit else jobs
     run(jobs, d / "labels.jsonl", a)
 
@@ -241,5 +249,6 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--cap", type=float, default=3.0, help="stop once the folder's total spend reaches this many $")
     ap.add_argument("--mask-names", action="store_true")
+    ap.add_argument("--only", default="", help="jsonl of audit pairs; label only those answers")
     a = ap.parse_args()
     {"label": label, "repeat": repeat, "report": report}[a.cmd](a)

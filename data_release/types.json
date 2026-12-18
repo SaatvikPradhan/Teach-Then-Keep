@@ -1,0 +1,286 @@
+{
+  "types": [
+    {
+      "id": "coordinate_geometry",
+      "name": "Coordinate Geometry",
+      "definition": "Place the geometric figure in a Cartesian coordinate system and solve using algebraic equations for lines, circles, or distances.",
+      "instruction": "Solve this by placing the figure in a coordinate system and using algebraic equations.",
+      "signs": "The solution defines coordinates for points and uses distance formulas, line equations, or the shoelace formula.",
+      "example_ids": [
+        "2023AMC10A18/n1",
+        "2018AMC10B24/n1",
+        "2020AMC12B12/s4",
+        "2021AMC12B24/s5",
+        "2022AMC10B20/n1"
+      ]
+    },
+    {
+      "id": "synthetic_geometry",
+      "name": "Synthetic Geometry",
+      "definition": "Solve using Euclidean geometry principles like similar triangles, congruence, and auxiliary lines without coordinates.",
+      "instruction": "Solve this by constructing auxiliary lines and using Euclidean geometry theorems.",
+      "signs": "The solution draws perpendiculars or parallels and uses angle chasing or similarity ratios.",
+      "example_ids": [
+        "2019AMC10B16/s1",
+        "2021AMC12B22/s2",
+        "2021AMC12B24/s1",
+        "2022AMC10B20/s3"
+      ]
+    },
+    {
+      "id": "geometric_transformation",
+      "name": "Geometric Transformation",
+      "definition": "Apply a rigid motion or mapping like rotation, reflection, homothety, or inversion to simplify the configuration.",
+      "instruction": "Solve this by applying a geometric transformation to simplify the configuration.",
+      "signs": "The solution rotates, reflects, or dilates the figure to align points or create symmetries.",
+      "example_ids": [
+        "2020AMC12A12/s4",
+        "2018AMC10B24/s3",
+        "2025AMC12B25/s2",
+        "2020AMC12B12/s3",
+        "2021AMC12B24/n1"
+      ]
+    },
+    {
+      "id": "trigonometric_computation",
+      "name": "Trigonometric Computation",
+      "definition": "Use trigonometric functions, identities, or laws (Sine, Cosine) to compute lengths and angles directly.",
+      "instruction": "Solve this by using trigonometric laws and identities to compute lengths.",
+      "signs": "The solution explicitly uses sine, cosine, or tangent functions to find values.",
+      "example_ids": [
+        "2019AMC10B16/s2",
+        "2020AMC12B12/s5",
+        "2021AMC12B24/s4",
+        "2021AMC12B22/s1",
+        "2025AMC12B10/s5"
+      ]
+    },
+    {
+      "id": "area_decomposition",
+      "name": "Area Decomposition",
+      "definition": "Calculate the target area by splitting the figure into standard shapes or subtracting regions.",
+      "instruction": "Solve this by decomposing the figure into simpler shapes to calculate areas.",
+      "signs": "The solution sums or subtracts areas of triangles, trapezoids, or other polygons.",
+      "example_ids": [
+        "2018AMC10B24/s1",
+        "2019AMC10B16/n1",
+        "2016AMC10B23/s1",
+        "2023AMC12B25/s2"
+      ]
+    },
+    {
+      "id": "special_theorems",
+      "name": "Special Theorems",
+      "definition": "Apply specific named geometry theorems like Power of a Point, Ptolemy's, Menelaus, or Mass Points.",
+      "instruction": "Solve this by applying specific named geometry theorems.",
+      "signs": "The solution invokes a specific theorem name to relate segments or areas directly.",
+      "example_ids": [
+        "2019AMC10B16/n2",
+        "2020AMC12B12/s2",
+        "2025AMC12B25/s1",
+        "2025AMC12B10/s1",
+        "2025AMC12B10/s6"
+      ]
+    },
+    {
+      "id": "direct_computation",
+      "name": "Direct Computation",
+      "definition": "Compute the result step-by-step using standard formulas or algebraic manipulation without a key insight.",
+      "instruction": "Solve this by computing step-by-step using standard formulas.",
+      "signs": "The solution applies known formulas or algebraic simplifications directly to the given numbers.",
+      "example_ids": [
+        "2020AMC10B22/s3",
+        "2019AMC10A18/s2",
+        "2020AMC12A12/s1",
+        "2017AMC10B14/s2"
+      ]
+    },
+    {
+      "id": "brute_force",
+      "name": "Brute Force",
+      "definition": "List or check all possible cases or values exhaustively to find the solution.",
+      "instruction": "Solve this by listing or checking all possible cases exhaustively.",
+      "signs": "The solution explicitly enumerates every possibility or checks a small finite set completely.",
+      "example_ids": [
+        "2020AMC10A25/n1",
+        "2024AIMEI13/n1",
+        "2024AMC10B23/s1",
+        "2018AMC10A11/s1"
+      ]
+    },
+    {
+      "id": "recurrence_relation",
+      "name": "Recurrence Relation",
+      "definition": "Define a function based on previous states and solve the recurrence or use dynamic programming.",
+      "instruction": "Solve this by defining a recurrence relation for the sequence or states.",
+      "signs": "The solution sets up a recursive formula $f(n)$ in terms of $f(n-1)$ or uses a DP table.",
+      "example_ids": [
+        "2022AMC10A24/s3",
+        "2023AMC12A24/s2",
+        "2016AMC12A19/n2",
+        "2023AIMEI6/s3",
+        "2021AMC12B17/s1"
+      ]
+    },
+    {
+      "id": "generating_functions",
+      "name": "Generating Functions",
+      "definition": "Encode the problem into a polynomial or series and extract coefficients to find the answer.",
+      "instruction": "Solve this by encoding the problem into a generating function.",
+      "signs": "The solution constructs a polynomial or series and uses algebraic manipulation to find coefficients.",
+      "example_ids": [
+        "2018AMC10A11/s3",
+        "2016AMC12A19/n3",
+        "2023AMC12A17/s4",
+        "2021AMC12A25/n2",
+        "2018AIMEI12/s5"
+      ]
+    },
+    {
+      "id": "modular_arithmetic",
+      "name": "Modular Arithmetic",
+      "definition": "Use congruences, Fermat's Little Theorem, or the Chinese Remainder Theorem to solve number theory problems.",
+      "instruction": "Solve this by working with congruences and modular arithmetic.",
+      "signs": "The solution uses modulo operations, residues, or properties of integers modulo $n$.",
+      "example_ids": [
+        "2017AMC10B14/s1",
+        "2017AMC10B25/s1",
+        "2020AMC10A24/s3",
+        "2019AMC12A21/s1",
+        "2020AMC10B22/s4"
+      ]
+    },
+    {
+      "id": "casework_enumeration",
+      "name": "Casework Enumeration",
+      "definition": "Partition the problem into disjoint cases based on specific conditions and sum the results.",
+      "instruction": "Solve this by partitioning the problem into disjoint cases.",
+      "signs": "The solution lists distinct scenarios (e.g., number of heads, residue classes) and calculates each separately.",
+      "example_ids": [
+        "2019AMC10A17/s2",
+        "2023AMC12A24/s1",
+        "2016AMC12A19/s1",
+        "2018AIMEI12/s1",
+        "2024AIMEI11/s1"
+      ]
+    },
+    {
+      "id": "inclusion_exclusion",
+      "name": "Inclusion Exclusion",
+      "definition": "Count the union of sets by adding individual sizes and subtracting intersections.",
+      "instruction": "Solve this by using the Principle of Inclusion-Exclusion.",
+      "signs": "The solution adds and subtracts counts of overlapping sets to find the total valid configurations.",
+      "example_ids": [
+        "2017AMC10B13/s1",
+        "2022AMC10A14/n2",
+        "2021AMC12A25/s3",
+        "2017AIMEI12/s4"
+      ]
+    },
+    {
+      "id": "combinatorial_bijection",
+      "name": "Combinatorial Bijection",
+      "definition": "Map the problem to a simpler counting problem using a one-to-one correspondence.",
+      "instruction": "Solve this by mapping the problem to a simpler counting structure.",
+      "signs": "The solution establishes a bijection to stars and bars, paths, or other standard combinatorial objects.",
+      "example_ids": [
+        "2019AMC10A17/s1",
+        "2016AMC12A19/n1",
+        "2018AIMEI12/s3",
+        "2022AMC10A24/s1"
+      ]
+    },
+    {
+      "id": "probability_modeling",
+      "name": "Probability Modeling",
+      "definition": "Model the process using states, Markov chains, or conditional probability to find expected values or probabilities.",
+      "instruction": "Solve this by modeling the process with states or conditional probabilities.",
+      "signs": "The solution defines probabilities for states or uses expectation linearity and Markov properties.",
+      "example_ids": [
+        "2020AMC10A13/s2",
+        "2023AMC12A17/s2",
+        "2020AMC10B18/s1",
+        "2017AMC12A22/s1",
+        "2020AMC10B18/n1"
+      ]
+    },
+    {
+      "id": "polynomial_roots",
+      "name": "Polynomial Roots",
+      "definition": "Use properties of polynomial roots, Vieta's formulas, or divisibility to solve algebraic equations.",
+      "instruction": "Solve this by analyzing the roots and coefficients of the polynomial.",
+      "signs": "The solution uses Vieta's formulas, root relationships, or polynomial division.",
+      "example_ids": [
+        "2017AMC12A23/s1",
+        "2017AMC12A23/s2",
+        "2018AIMEI6/s2",
+        "2021AMC12B21/s2"
+      ]
+    },
+    {
+      "id": "complex_numbers",
+      "name": "Complex Numbers",
+      "definition": "Represent geometric or algebraic entities as complex numbers to simplify calculations.",
+      "instruction": "Solve this by representing entities as complex numbers.",
+      "signs": "The solution uses $i$, Euler's formula, or complex arithmetic to solve the problem.",
+      "example_ids": [
+        "2019AMC12B25/s1",
+        "2021AMC12B21/s1",
+        "2021AMC12B21/s4",
+        "2019AMC12A21/s2"
+      ]
+    },
+    {
+      "id": "graph_structural",
+      "name": "Graph Structural",
+      "definition": "Model the problem using graph theory concepts like connectivity, coloring, or vertex covers.",
+      "instruction": "Solve this by modeling the problem as a graph structure.",
+      "signs": "The solution uses graph terminology like vertices, edges, components, or coloring.",
+      "example_ids": [
+        "2016AMC10A18/n1",
+        "2017AIMEII11/n1",
+        "2023AMC12B5/n2",
+        "2017AIMEI12/s2"
+      ]
+    },
+    {
+      "id": "inequality_bounds",
+      "name": "Inequality Bounds",
+      "definition": "Use inequalities, Pigeonhole Principle, or extremal arguments to bound the solution.",
+      "instruction": "Solve this by using inequalities or extremal arguments to bound the solution.",
+      "signs": "The solution establishes upper or lower bounds or uses Pigeonhole to force a condition.",
+      "example_ids": [
+        "2022AMC10B14/s1",
+        "2022AMC10B14/s2",
+        "2024AMC10B12/s1",
+        "2020AMC10B24/s2"
+      ]
+    },
+    {
+      "id": "diophantine_divisibility",
+      "name": "Diophantine Divisibility",
+      "definition": "Solve integer equations using GCD, LCM, prime factorization, or divisibility properties.",
+      "instruction": "Solve this by using GCD, LCM, or prime factorization properties.",
+      "signs": "The solution analyzes prime exponents, common divisors, or integer constraints.",
+      "example_ids": [
+        "2020AMC10A24/s1",
+        "2016AMC10A25/s1",
+        "2019AMC10A25/s2",
+        "2020AMC10A24/s2"
+      ]
+    },
+    {
+      "id": "functional_symmetry",
+      "name": "Functional Symmetry",
+      "definition": "Identify symmetry in a function's graph or algebraic form to find axes or properties.",
+      "instruction": "Solve this by identifying symmetry in the function's graph or form.",
+      "signs": "The solution checks $f(a+x) = f(a-x)$ or uses symmetry to locate critical points.",
+      "example_ids": [
+        "2024AMC12A13/s1",
+        "2024AMC12A13/s2",
+        "2024AMC12A13/s3",
+        "2024AMC12A13/s4"
+      ]
+    }
+  ]
+}

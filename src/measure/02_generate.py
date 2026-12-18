@@ -32,11 +32,14 @@ TEMPLATES = {
                    "<|im_start|>user\n{problem}\nPlease reason step by step, and put your final answer within "
                    "\\boxed{{}}.<|im_end|>\n<|im_start|>assistant\n"),
     "abel": "Question:\n{problem}\nAnswer:\nLet's think step by step.\n",
+    # our own runs (Stage 2, idea 1): the prompt they were trained and tested on MATH-500 with (ckpt_eval.py template())
+    "qwen-math": ("<|im_start|>system\nPlease reason step by step, and put your final answer within \\boxed{{}}.<|im_end|>\n"
+                  "<|im_start|>user\n{problem}<|im_end|>\n<|im_start|>assistant\n"),
 }
 # Qwen models end on a special token, which these never match; non-Qwen models given qwen-boxed write <|im_end|> as
 # plain text, and abel base models go on to invent the next "Question:"
 _STOP = ["</s>", "<|im_end|>", "<|endoftext|>"]
-STOPS = {"qwen-boxed": _STOP, "abel": _STOP + ["Question:", "Answer:"]}
+STOPS = {"qwen-boxed": _STOP, "qwen-math": _STOP, "abel": _STOP + ["Question:", "Answer:"]}
 
 
 def last_boxed(text):

@@ -242,3 +242,8 @@ acl2/
 acl2_overleaf.zip
 *.bak
 docs/
+
+# Dec 18: paper sources stay local (acl3 = ACL draft, class_project = class report)
+acl3/
+class_project/
+*_overleaf.zip
